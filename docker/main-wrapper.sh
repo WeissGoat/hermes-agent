@@ -28,7 +28,18 @@ if [ -z "${HERMES_MAIN_WRAPPER_ENV_READY:-}" ] && \
 fi
 unset HERMES_MAIN_WRAPPER_ENV_READY
 
-drop() { [ "$(id -u)" = 0 ] && set -- s6-setuidgid hermes "$@"; exec "$@"; }
+drop() {
+    if [ "$(id -u)" = 0 ]; then
+        if [ "${HERMES_RUN_AS_ROOT:-}" = 1 ]; then
+            # The CLI shim would otherwise drop privileges a second time.
+            export HERMES_DOCKER_EXEC_AS_ROOT=1
+            export HERMES_ALLOW_ROOT_GATEWAY=1
+        else
+            set -- s6-setuidgid hermes "$@"
+        fi
+    fi
+    exec "$@"
+}
 
 # --- Reject the unsupported `docker run --user <uid>:<gid>` start ---
 # Mirror the guard in stage2-hook.sh (cont-init). This is the surface the
