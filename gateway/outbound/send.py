@@ -49,6 +49,14 @@ def send_message_tool(args, **kw):
 def _resolve_tool_target(target: str, *, pass_unresolved_references: bool = False):
     """``(platform_name, chat_id, thread_id, error)``; ``chat_id`` is None when no ref was given
     (caller falls back to the home channel)."""
+    if target.strip().lower() == "current":
+        from gateway.session_context import get_session_env
+        platform = get_session_env("HERMES_SESSION_PLATFORM", "").strip().lower()
+        chat = get_session_env("HERMES_SESSION_CHAT_ID", "").strip()
+        thread = get_session_env("HERMES_SESSION_THREAD_ID", "").strip() or None
+        if not platform or not chat:
+            return None, None, None, "The current target requires an active gateway chat."
+        return platform, chat, thread, None
     platform_name, _, target_ref = target.partition(":")
     platform_name, target_ref = platform_name.strip().lower(), target_ref.strip() or None
     prepare_send_message_platforms()

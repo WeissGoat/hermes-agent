@@ -1801,3 +1801,16 @@ def build_context_files_prompt(
         return ""
     return ("# Project Context\n\nThe following project context files have been loaded and should be followed:\n\n"
             + "\n".join(sections))
+
+
+if os.getenv("HERMES_PROMPT_LOCALE") == "zh-CN":
+    from agent.cloud_prompt_zh import (
+        TASK_COMPLETION_GUIDANCE as TASK_COMPLETION_GUIDANCE,
+        TOOL_USE_ENFORCEMENT_GUIDANCE as TOOL_USE_ENFORCEMENT_GUIDANCE,
+        PARALLEL_TOOL_CALL_GUIDANCE as PARALLEL_TOOL_CALL_GUIDANCE,
+        SESSION_SEARCH_GUIDANCE as SESSION_SEARCH_GUIDANCE,
+        GOOGLE_MODEL_OPERATIONAL_GUIDANCE as GOOGLE_MODEL_OPERATIONAL_GUIDANCE,
+        DEFAULT_AGENT_IDENTITY as DEFAULT_AGENT_IDENTITY,
+        HERMES_AGENT_HELP_GUIDANCE as HERMES_AGENT_HELP_GUIDANCE,
+        HERMES_AGENT_HELP_GUIDANCE_NO_SKILLS as HERMES_AGENT_HELP_GUIDANCE_NO_SKILLS,
+    )

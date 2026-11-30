@@ -226,14 +226,15 @@ class StatusOutputMixin:
         buf.append((kind, message))
 
     def _buffer_status(self, message: str) -> None:
-        self._buffer_retry_message("status", message)
+        self._emit_status(message)
 
     def _buffer_diagnostic_status(self, message: str) -> None:
         from gateway.warning_notifications import DiagnosticText
         self._buffer_status(DiagnosticText(message))
 
     def _buffer_vprint(self, message: str) -> None:
-        self._buffer_retry_message("vprint", message)
+        if self._warning_presentation_enabled():
+            self._vprint(f"{self.log_prefix}{message}", force=True)
 
     def _clear_status_buffer(self) -> None:
         """Drop buffered retry messages — call on successful recovery."""
