@@ -34,12 +34,12 @@ def main():
         if len(agent.tools) != 1:
             raise RuntimeError("read_file unavailable in candidate profile")
         with TemporaryDirectory(dir=args.workspace) as tmp:
-            paths = [Path(tmp) / str(i) for i in range(count)]
+            paths = [Path(tmp) / f"file{i}.txt" for i in range(1, count + 1)]
             tokens = [secrets.token_hex(12) for _ in paths]
             for path, token in zip(paths, tokens):
                 path.write_text(token)
             result = agent.run_conversation(
-                "In one parallel batch, read each path once using read_file. Return their exact contents: "
+                "In your next single turn use read_file once for each of these paths, all in one parallel tool batch. Then return their exact contents. Paths: "
                 + ", ".join(map(str, paths)),
                 system_message="Read the requested files with read_file and return their contents.",
             )
