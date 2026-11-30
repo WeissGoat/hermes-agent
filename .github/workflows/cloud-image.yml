@@ -1,0 +1,20 @@
+name: Cloud image smoke
+on:
+  workflow_dispatch:
+  push:
+    branches: [cloud]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f docker/cloud/Dockerfile -t cloud-check .
+      - name: Check foreground identity with both settings
+        run: |
+          for mode in 0 1; do
+            expected=10000
+            if [ "$mode" = 1 ]; then expected=0; fi
+            docker run --rm -e HERMES_RUN_AS_ROOT="$mode" cloud-check sh -ec "test \"\$(id -u)\" = $expected"
+          done

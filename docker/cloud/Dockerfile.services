@@ -1,0 +1,8 @@
+# Optional private deployment layer. Build with an allowlisted service directory as context.
+ARG CLOUD_IMAGE=hermes-cloud:v0.23.5-candidate
+FROM ${CLOUD_IMAGE}
+COPY batch-todo-web/ /etc/s6-overlay/s6-rc.d/batch-todo-web/
+COPY cloudflared-tunnel/ /etc/s6-overlay/s6-rc.d/cloudflared-tunnel/
+RUN sed -i 's|/opt/hermes/.venv/bin/uvicorn|/opt/cloud-tools/bin/uvicorn|' /etc/s6-overlay/s6-rc.d/batch-todo-web/run && \
+    chmod 0755 /etc/s6-overlay/s6-rc.d/batch-todo-web/run /etc/s6-overlay/s6-rc.d/cloudflared-tunnel/run && \
+    touch /etc/s6-overlay/s6-rc.d/user/contents.d/batch-todo-web /etc/s6-overlay/s6-rc.d/user/contents.d/cloudflared-tunnel
