@@ -1,9 +1,22 @@
 """Native generateContent on an explicitly configured CPA relay."""
+from functools import lru_cache
+from time import monotonic
 from typing import Any
 
 import httpx
 
 from .api_key import GeminiProfile
+
+
+@lru_cache(maxsize=16)
+def _catalog(base_url, api_key, timeout, time_bucket):
+    response = httpx.get(
+        base_url.rstrip("/") + "/models",
+        headers={"x-goog-api-key": api_key} if api_key else {},
+        timeout=timeout,
+    )
+    response.raise_for_status()
+    return {row["name"].removeprefix("models/"): row for row in response.json()["models"]}
 
 
 class GeminiRelayProfile(GeminiProfile):
@@ -18,15 +31,14 @@ class GeminiRelayProfile(GeminiProfile):
         if not base_url:
             return None
         try:
-            response = httpx.get(
-                base_url.rstrip("/") + "/models",
-                headers={"x-goog-api-key": api_key} if api_key else {},
-                timeout=timeout,
-            )
-            response.raise_for_status()
-            return [row["name"].removeprefix("models/") for row in response.json()["models"]]
+            return list(_catalog(base_url, api_key, timeout, int(monotonic() // 300)))
         except (httpx.HTTPError, KeyError, ValueError, TypeError):
             return None
+
+    def catalog_vision_support(self, model, base_url, api_key):
+        rows = _catalog(base_url, api_key, 3.0, int(monotonic() // 300))
+        modalities = rows.get(model, {}).get("supportedInputModalities")
+        return "image" in modalities if isinstance(modalities, list) else None
 
 
 relay = GeminiRelayProfile(

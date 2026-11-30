@@ -282,6 +282,21 @@ def _explicit_aux_vision_override(cfg: Optional[dict[str, Any]]) -> bool:
     )
 
 
+def _probe_route_catalog(provider, model, cfg):
+    from providers import get_provider_profile
+    from hermes_cli.config import get_env_value
+
+    probe = getattr(get_provider_profile(provider), "catalog_vision_support", None)
+    if not probe:
+        return None
+    entry = (cfg or {}).get("providers", {}).get(provider.removeprefix("custom:"), {})
+    base_url = entry.get("base_url")
+    if not base_url:
+        return None
+    key = entry.get("api_key") or (get_env_value(entry["key_env"]) if entry.get("key_env") else None)
+    return probe(model, base_url, key)
+
+
 def _probe_managed_runtime(provider: str, model: str, cfg: Optional[dict[str, Any]]) -> Optional[bool]:
     """Managed local runtime verdict: the server receiving the image is the authority
     on whether it can see (its /props reports modalities). Cloud catalogs have never
@@ -350,6 +365,7 @@ def _probe_ollama(provider: str, model: str, cfg: Optional[dict[str, Any]]) -> O
 # True/False or None (unknown → next probe). Exceptions are logged and treated as None.
 _VISION_PROBES: tuple[tuple[str, Callable[..., Optional[bool]]], ...] = (
     ("managed-runtime caps lookup", _probe_managed_runtime),
+    ("route catalog", _probe_route_catalog),
     ("caps lookup", _probe_models_dev),
     ("nous catalog lookup", _probe_nous_catalog),
     ("ollama vision probe", _probe_ollama),

@@ -15,3 +15,6 @@ COPY --chmod=0644 agent/prompt_builder.py agent/cloud_prompt_zh.py /opt/hermes/a
 ENV HERMES_PROMPT_LOCALE=zh-CN
 COPY --chmod=0644 docker/cloud/smoke.py /opt/hermes/docker/cloud/smoke.py
 RUN /opt/hermes/.venv/bin/python /opt/hermes/docker/cloud/smoke.py
+COPY --chmod=0644 agent/image_routing.py /opt/hermes/agent/
+# Keep the tool interpreter in its virtual environment when invoked by its public command.
+RUN printf '#!/bin/sh\nexec /opt/cloud-tools/bin/python "$@"\n' >/usr/local/bin/cloud-python && chmod 0755 /usr/local/bin/cloud-python && ln -sf cloud-python /usr/local/bin/python3.11
