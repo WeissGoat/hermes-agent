@@ -730,6 +730,16 @@ def _apply_custom_provider_extras(custom_provider: dict[str, Any], target_model:
     resolved custom runtime. An explicit ``target_model`` wins over the provider's configured
     default (auxiliary slots / background-review resolve a concrete model and must not fall back to
     ``default_model``). ``extra_headers`` may carry credentials — NEVER log them."""
+    # A plugin may explicitly own a named custom route. Preserve its wire client
+    # when dispatching through the gateway, including pooled credentials.
+    route_key = custom_provider.get("provider_key")
+    if route_key:
+        from providers import get_provider_profile
+
+        route_name = f"custom:{route_key}"
+        profile = get_provider_profile(route_name)
+        if profile is not None and route_name in profile.aliases:
+            result["provider"] = route_name
     model_name = target_model or custom_provider.get("model")
     if model_name:
         result["model"] = model_name

@@ -19,3 +19,7 @@ register_provider(gemini)
 from .account import solstice
 
 register_provider(solstice)
+
+from .relay import relay
+
+register_provider(relay)
