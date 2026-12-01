@@ -349,10 +349,10 @@ class RuntimeMode:
         if self.profile.guidance:
             brief = self.profile.guidance
             has_todo = valid_tool_names is None or "todo_list" in valid_tool_names
-            if brief == CODING_AGENT_GUIDANCE and wording.template("coding.brief") is not None:
-                brief = wording.render("coding.brief", brief, todo=cloud_prompt_zh.coding_todo(has_todo))
-            elif not has_todo:
+            if not has_todo:
                 brief = brief.replace(_TODO_SENTENCE, _NO_TODO_SENTENCE)
+            if self.profile.guidance == CODING_AGENT_GUIDANCE:
+                brief = wording.render("coding.brief", brief, todo=cloud_prompt_zh.coding_todo(has_todo))
             family = _model_family(self.model)
             if family is not None:
                 edit_hint = wording.render(f"coding.edit_{family}", _EDIT_FORMAT_GUIDANCE[family][1])

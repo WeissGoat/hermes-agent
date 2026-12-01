@@ -2,6 +2,8 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from agent import prompt_builder as pb, prompt_replacements as wording, system_prompt as sp
 from agent.coding_context import WORKSPACE_BLOCK_HEADER
 from agent.surface_switch import runtime_host_value, split_runtime_boundary
@@ -39,7 +41,9 @@ def test_shared_skill_cache_is_scoped_to_wording(tmp_path):
         chinese = index()
     assert original.startswith("## Skills\n") and chinese.startswith("## 技能\n")
     assert "- sentinel: Hermes {path} fixture" in original and "- sentinel: Hermes {path} fixture" in chinese
-    assert "hermes config set" not in chinese and "skill_manage(" not in chinese
+    # v0.23.5 includes repair advice even in this read-only skills index.
+    assert "skill_manage(action='patch')" in original and "skill_manage(action='patch')" in chinese
+    assert "hermes config set" not in chinese
     assert index() == original
 
 
@@ -64,3 +68,49 @@ def test_child_roles_preserve_project_and_first_user_turn(tmp_path):
         assert "## 委派子任务" in orchestrator and "下一层将达到深度上限" in orchestrator
         assert child_task_message("goal {path}", content) == f"上下文：\n{content}\n\n任务：\ngoal {{path}}"
         assert child_task_message("goal {context}", None) == "goal {context}"
+
+
+@pytest.mark.parametrize("notes,profile", [(False, False), (False, True), (True, False), (True, True)])
+@pytest.mark.parametrize("can_write_skills", [False, True])
+def test_v0235_memory_targets_share_the_official_policy(notes, profile, can_write_skills):
+    def guidance():
+        return pb.build_memory_guidance(notes, profile, skill_manage_available=can_write_skills)
+    english = guidance()
+    with wording.scope(wording.from_config({"preset": "cloud-zh"})):
+        chinese = guidance()
+    if not (notes or profile):
+        assert english == chinese == ""
+        return
+    assert ("target='user'" in english) == ("target='user'" in chinese) == (not notes)
+    assert ("skill_manage" in english) == ("skill_manage" in chinese) == can_write_skills
+    assert "EVERY session" in english and "每个会话中都适用" in chinese
+    assert "replace or consolidate stale entries" in english and "替换或合并过时条目" in chinese
+    assert "procedures and workflows belong in skills" in english and "流程和工作方法应保存在技能" in chinese
+    if not can_write_skills:
+        assert "even when skill writing is unavailable" in english and "即使当前无法写入技能" in chinese
+
+
+@pytest.mark.parametrize("names", [{"session_search"}, {"tool_search", "tool_call"}, set()])
+def test_v0235_history_guidance_uses_the_same_tool_gate(names):
+    agent = SimpleNamespace(valid_tool_names=names, _kanban_worker_guidance="")
+    with patch("agent.tool_executor._tool_search_scoped_names", side_effect=AssertionError("unexpected catalog lookup")):
+        original = sp._tool_guidance_block(agent)
+        with wording.scope(wording.from_config({"preset": "cloud-zh"})):
+            localized = sp._tool_guidance_block(agent)
+    if "session_search" in names:
+        assert "session_search" in original and "session_search" in localized
+    else:
+        assert original is None and localized is None
+
+
+def test_existing_override_fields_and_absent_originals():
+    config = {"preset": "cloud-zh", "overrides": {
+        "memory.notes": "notes {skill_route}{profile_note}",
+        "memory.profile_only": "my profile",
+        "skills.interactive": "skills {basic_tools} {self_help}{manage}",
+    }}
+    with wording.scope(wording.from_config(config)):
+        assert pb.build_memory_guidance(True, False).startswith("notes ")
+        assert pb.build_memory_guidance(False, True) == "my profile"
+        assert pb._render_skills_index({"tools": [("example", "")]}, None, {"skill_view"}).startswith("skills terminal ")
+        assert wording.render("memory.profile_only", "") == ""

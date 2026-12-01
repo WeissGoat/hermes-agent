@@ -36,7 +36,7 @@ agent:
 | --- | --- |
 | 内置身份与帮助 | `identity.default`、`help.with_skill`、`help.docs_only` |
 | 完成任务、实际用工具、并行、Gemini/Gemma 工作方法 | `task.completion`、`task.tools`、`task.parallel`、`task.gemini` |
-| 记忆与历史搜索 | `memory.notes`、`memory.profile_only`、`history.direct`、`history.deferred` |
+| 记忆与历史搜索 | `memory.notes`、`memory.profile_only`、`history.direct` |
 | 技能的写入、索引、精简与单次查询 | `skills.maintenance`、`skills.interactive`、`skills.after_index`、`skills.compact`、`skills.duplicate`、`skills.oneshot` |
 | 中途用户更新 | `steering.update` |
 | 终端与桌面 | `cli.hint`、`tui.hint`、`tui.embedded`、`desktop.hint` |
@@ -46,5 +46,9 @@ agent:
 | 子 Agent 的角色、项目说明、交付及深度 | `delegate.role`、`delegate.workspace`、`delegate.context`、`delegate.completion`、`delegate.orchestrator`、`delegate.depth`、`delegate.leaves`、`delegate.nesting`、`delegate.brief` |
 
 新会话按当前 profile 取值，委派到另一 profile 时取该子 profile 的配置。恢复旧会话会复用已保存的提示词。自写 `SOUL.md` 优先，只有回退身份及内容等于官方默认模板的 `SOUL.md` 可使用 `identity.default`。项目文件、技能条目、用户消息、工具定义和探测到的值按原文传递。`delegate.brief` 只控制首条用户消息中包住父任务上下文的标签。`platform_hints.<平台>.replace/append` 在平台预设之后生效。
+
+`cloud-zh` 以镜像所固定的官方版本为翻译来源。身份介绍沿用中性称呼，各项操作要求、工具名、文档地址、注入位置与触发条件跟随该版本。比如 v0.23.5 的记忆说明优先把任务专属知识存进技能，两个记忆目标共用容量和写入原则。只有直接提供 `session_search` 的会话才有专门的历史搜索说明。旧候选额外添加的 `history.deferred` 已撤销。旧自定义模板中的 `{self_help}` 和 `{profile_note}` 仍可读取，现展开为空。
+
+云端镜像 CI 会直接读取固定的官方基础镜像，核对身份与帮助、记忆、历史搜索及技能的英文输出。上游这些段落变化时，检查会列出需要重新对照的组名。该检查只在构建验证时运行。
 
 全部中文模板与占位符见 [agent/cloud_prompt_zh.py](../../agent/cloud_prompt_zh.py)。更换上游版本时，可对照同一请求在官方镜像、无配置候选和已启用预设候选中的出站系统段。

@@ -12,6 +12,20 @@ logger = logging.getLogger(__name__)
 _FIELDS = re.compile(r"\{([a-z_]+)\}")
 _STRUCTURAL_KEYS = {"runtime.boundary", "coding.workspace_heading"}
 
+# Existing operator-written templates may have used the preview's field shapes.
+# Removed guidance fields expand to empty; payload-bearing fields still have to match.
+_PREVIEW_FIELDS = {
+    "memory.notes": {"skill_route", "profile_note"},
+    "memory.profile_only": set(),
+    "skills.interactive": {"basic_tools", "self_help", "manage"},
+}
+
+
+def _matches_fields(key, value):
+    fields = set(_FIELDS.findall(value))
+    return fields == set(_FIELDS.findall(WORDING[key])) or fields == _PREVIEW_FIELDS.get(key)
+
+
 
 @dataclass(frozen=True)
 class PromptReplacements:
@@ -38,7 +52,7 @@ def from_config(section) -> PromptReplacements:
         if value is None:
             disabled.add(key)
         elif (key not in _STRUCTURAL_KEYS and isinstance(value, str) and value.strip()
-              and set(_FIELDS.findall(value)) == set(_FIELDS.findall(WORDING[key]))):
+              and _matches_fields(key, value)):
             custom.append((key, value))
         else:
             disabled.add(key)
@@ -83,7 +97,7 @@ def current() -> PromptReplacements:
     return _current.get()
 
 
-def template(key):
+def _template(key):
     settings = current()
     if key in settings.originals:
         return None
@@ -95,7 +109,10 @@ def template(key):
 
 
 def render(key, original, **fields):
-    selected = template(key)
+    # A localization may replace an upstream block, never create one at an empty slot.
+    if not original:
+        return original
+    selected = _template(key)
     if selected is None:
         return original
     # Only fixed, named fields in the template are expanded. A user-provided field

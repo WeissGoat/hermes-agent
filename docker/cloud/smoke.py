@@ -34,4 +34,11 @@ for config, expected in (({}, "You are Hermes Agent"), ({"preset": "cloud-zh"}, 
         assert prompt_builder.build_memory_guidance(False, False) == ""
         heading, end = wording.runtime_boundary(prompt_builder.RUNTIME_ENVIRONMENT_HEADING, prompt_builder.RUNTIME_ENVIRONMENT_END)
         assert split_runtime_boundary(f"id\n\n{heading}\n\nhost\n\n{end}")[0] == "id"
-print("Stock wording, profile opt-in, and both persisted runtime delimiters passed")
+with wording.scope(wording.from_config({"preset": "cloud-zh"})):
+    read_only = prompt_builder.build_memory_guidance(False, True, skill_manage_available=False)
+    assert "target='user'" in read_only and "即使当前无法写入技能" in read_only
+    assert "替换或合并过时条目" in read_only
+    bridge = SimpleNamespace(valid_tool_names={"tool_search", "tool_call"}, _kanban_worker_guidance="")
+    assert system_prompt._tool_guidance_block(bridge) is None
+    assert wording.render("task.completion", "") == ""
+print("Stock and localized wording, memory and history gates, and persisted runtime delimiters passed")

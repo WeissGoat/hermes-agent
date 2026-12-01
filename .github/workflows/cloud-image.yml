@@ -11,6 +11,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -f docker/cloud/Dockerfile -t cloud-check .
+      - name: Check reviewed wording against the pinned official image
+        run: |
+          read -r _ base _ < docker/cloud/Dockerfile
+          docker run --rm --network none --entrypoint /opt/hermes/.venv/bin/python \
+            -v "$PWD/docker/cloud/check_prompt_sources.py:/tmp/check_prompt_sources.py:ro" \
+            "$base" /tmp/check_prompt_sources.py
       - name: Check foreground identity with both settings
         run: |
           for mode in 0 1; do

@@ -306,16 +306,9 @@ def _tool_guidance_block(agent: Any) -> Optional[str]:
     _kanban_guidance = getattr(agent, "_kanban_worker_guidance", None)
     if _kanban_guidance is None and "kanban_show" in names and owned_kanban_task():
         _kanban_guidance = KANBAN_GUIDANCE
-    history = None
-    if "session_search" in names:
-        history = wording.render("history.direct", SESSION_SEARCH_GUIDANCE)
-    elif wording.template("history.deferred") is not None and {"tool_search", "tool_call"}.issubset(names):
-        from agent.tool_executor import _tool_search_scoped_names
-        if "session_search" in _tool_search_scoped_names(agent):
-            history = wording.render("history.deferred", "")
     tool_guidance = [
         memory_guidance,
-        history,
+        wording.render("history.direct", SESSION_SEARCH_GUIDANCE) if "session_search" in names else None,
         wording.render("skills.maintenance", SKILLS_GUIDANCE) if "skill_manage" in names else None,
         _kanban_guidance,
     ]
@@ -410,9 +403,7 @@ def _active_profile_line(agent: Any) -> str:
         # ROOT (get_hermes_home() on a bound profile session is the PROFILE dir).
         # Without one, keep the ambient (patchable) resolution byte-identical.
         _root_str = str(get_default_hermes_root() if _agent_home_path is not None else get_hermes_home())
-        if wording.template("runtime.profile_default") is not None:
-            return wording.render("runtime.profile_default", "", root=_root_str)
-        return (
+        original = (
             "Active Hermes profile: default. Other profiles (if any) live "
             "under " + _root_str + "/profiles/<name>/. Each profile has its own "
             "skills/, plugins/, cron/, and memories/ that affect a different "
@@ -420,6 +411,7 @@ def _active_profile_line(agent: Any) -> str:
             "skills/plugins/cron/memories unless the user explicitly directs "
             "you to."
         )
+        return wording.render("runtime.profile_default", original, root=_root_str)
     # A non-default name is only returned when the resolved home is ALREADY
     # <root>/profiles/<name>, so the profile home is the session home itself.
     profile_home = str(_agent_home_path) if _agent_home_path is not None else str(get_hermes_home())
@@ -429,9 +421,7 @@ def _active_profile_line(agent: Any) -> str:
     # default profile's data sits at the ROOT (get_default_hermes_root()), which in ambient profile mode is
     # NOT get_hermes_home().
     default_root = get_default_hermes_root()
-    if wording.template("runtime.profile_named") is not None:
-        return wording.render("runtime.profile_named", "", name=active_profile, home=profile_home, root=str(default_root))
-    return (
+    original = (
         f"Active Hermes profile: {active_profile}. This session reads "
         f"and writes {profile_home}/. The default "
         f"profile's data lives at {default_root}/skills/, {default_root}/plugins/, "
@@ -440,6 +430,7 @@ def _active_profile_line(agent: Any) -> str:
         f"another profile's skills/plugins/cron/memories unless the user "
         f"explicitly directs you to."
     )
+    return wording.render("runtime.profile_named", original, name=active_profile, home=profile_home, root=str(default_root))
 
 
 def _default_platform_hint(platform_key: str, tool_names: Any = ()) -> str:

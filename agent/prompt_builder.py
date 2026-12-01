@@ -199,10 +199,6 @@ def build_memory_guidance(
     """Adapt store and skill-write guidance without widening what belongs in memory."""
     if not memory_enabled and not profile_enabled:
         return ""
-    if memory_enabled and wording.template("memory.notes") is not None:
-        return wording.render("memory.notes", "", **cloud_prompt_zh.memory_fields(profile_enabled, skill_manage_available))
-    if not memory_enabled and wording.template("memory.profile_only") is not None:
-        return wording.render("memory.profile_only", "")
     if memory_enabled:
         frame = (
             "You have persistent memory, carried across sessions and loaded "
@@ -224,7 +220,7 @@ def build_memory_guidance(
         "and corrections for that kind of work — belongs in skills, not in memory, "
         "even when skill writing is unavailable. "
     )
-    return frame + skill_routing + (
+    original = frame + skill_routing + (
         "Memory is the narrow exception for facts that apply to EVERY "
         "session regardless of task (who the user is, environment facts, "
         "standing conventions with no task home); it has a hard character "
@@ -235,6 +231,11 @@ def build_memory_guidance(
         "a directive in later sessions and can override the user's current "
         "request). A fact stale within a week belongs in session history; "
         "procedures and workflows belong in skills."
+    )
+    return wording.render(
+        "memory.notes" if memory_enabled else "memory.profile_only", original,
+        skill_route=cloud_prompt_zh.MEMORY_SKILL_ROUTING[bool(skill_manage_available)],
+        profile_note="",  # obsolete field from explicit overrides in the earlier candidate
     )
 
 
@@ -991,26 +992,24 @@ def _remote_backend_hint(backend: str) -> str:
             f"`search_files` tools all operate inside ")
     probe = _probe_remote_backend(backend)
     if probe:
-        if wording.template("runtime.remote_probed") is not None:
-            return wording.render("runtime.remote_probed", "", backend=backend, probe=probe)
-        return lead + (
+        original = lead + (
             f"this {backend} environment — NOT on the machine where Hermes itself is running. The host OS, "
             f"home, and cwd of the Hermes process are irrelevant; only the following backend state matters:\n{probe}\n"
             f"  The sandbox's current user, $HOME, and working directory are not listed here; if you need them, "
             f"probe directly with a terminal call like `whoami && pwd`."
         )
+        return wording.render("runtime.remote_probed", original, backend=backend, probe=probe)
     description = (
         _BACKEND_FALLBACK_DESCRIPTIONS.get(backend)
         or _plugin_backend_attr(backend, "env_description")
         or f"a {backend} environment (likely Linux)"
     )
-    if wording.template("runtime.remote_unprobed") is not None:
-        return wording.render("runtime.remote_unprobed", "", backend=backend, description=description)
-    return lead + (
+    original = lead + (
         f"{description} — NOT on the machine where Hermes itself runs. The backend probe didn't respond at "
         f"prompt-build time, so the sandbox's OS, current user, $HOME, and working directory are unknown from here. "
         f"If you need them, probe directly with a terminal call like `uname -a && whoami && pwd`."
     )
+    return wording.render("runtime.remote_unprobed", original, backend=backend, description=description)
 
 
 def _config_readonly(what: str) -> dict:
@@ -1376,9 +1375,10 @@ def _render_skills_index(
         "After difficult/iterative tasks, offer to save as a skill. If a skill you loaded was missing steps, "
         "had wrong commands, or needed pitfalls you discovered, update it before finishing.\n"
     ).rstrip("\n")
-    if wording.template("skills.interactive") is not None:
-        fields = cloud_prompt_zh.interactive_skill_fields(available_tools, skills_by_category)
-        intro = wording.render("skills.interactive", intro, **fields)
+    intro = wording.render(
+        "skills.interactive", intro, basic_tools=_basic_tools.replace(" or ", " 或 "),
+        manage=cloud_prompt_zh.SKILL_REPAIR, self_help="",  # self-help lives in the upstream help slot
+    )
     end = wording.render("skills.after_index", "Only proceed without loading a skill if genuinely none are relevant to the task.")
     return intro + "\n\n<available_skills>\n" + "\n".join(index_lines) + "\n</available_skills>\n\n" + end + hidden_note
 
