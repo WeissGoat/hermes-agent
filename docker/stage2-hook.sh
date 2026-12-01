@@ -445,7 +445,11 @@ seed_one() {
 # never 0644 under the ambient umask even if the later chmod 600 fails.
 (umask 077 && seed_one ".env" ".env.example")
 seed_one "config.yaml" "cli-config.yaml.example"
-seed_one "SOUL.md" "docker/SOUL.md"
+if [ "${HERMES_PROMPT_LOCALE:-}" = "zh-CN" ] && [ -f "$INSTALL_DIR/docker/cloud/SOUL.zh-CN.md" ]; then
+    seed_one "SOUL.md" "docker/cloud/SOUL.zh-CN.md"
+else
+    seed_one "SOUL.md" "docker/SOUL.md"
+fi
 
 # --- Ensure a gateway api_server key exists (loopback control plane) ---
 # The gateway's aiohttp api_server refuses to start without a strong

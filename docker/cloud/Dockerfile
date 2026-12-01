@@ -11,10 +11,13 @@ RUN set -eu; ln -s /opt/hermes/tools/uv-*-linux-x64/uv /usr/local/bin/uv; \
     uv pip install --python /opt/cloud-tools/bin/python pip ddgs beautifulsoup4 pyquery loguru natsort exifread patool python-magic send2trash argon2-cffi requirements-parser uvicorn && \
     ln -s /opt/cloud-tools/bin/python /usr/local/bin/python3.11
 ENV UV_CACHE_DIR=/opt/data/cache/uv UV_PYTHON_INSTALL_DIR=/opt/data/cache/uv-python
-COPY --chmod=0644 agent/prompt_builder.py agent/cloud_prompt_zh.py /opt/hermes/agent/
+COPY --chmod=0644 plugins/platforms/telegram/adapter_hint.py /opt/hermes/plugins/platforms/telegram/
+COPY --chmod=0755 docker/stage2-hook.sh /opt/hermes/docker/
+COPY --chmod=0644 agent/system_prompt.py agent/prompt_builder.py agent/cloud_prompt_zh.py /opt/hermes/agent/
 ENV HERMES_PROMPT_LOCALE=zh-CN
+RUN mkdir -p docker/cloud && /opt/hermes/.venv/bin/python -c 'from agent.cloud_prompt_zh import DEFAULT_AGENT_IDENTITY; from pathlib import Path; Path("docker/cloud/SOUL.zh-CN.md").write_text(DEFAULT_AGENT_IDENTITY + "\n")'
 COPY --chmod=0644 docker/cloud/smoke.py /opt/hermes/docker/cloud/smoke.py
-RUN /opt/hermes/.venv/bin/python /opt/hermes/docker/cloud/smoke.py
+RUN --mount=type=tmpfs,target=/opt/data /opt/hermes/.venv/bin/python /opt/hermes/docker/cloud/smoke.py
 COPY --chmod=0644 agent/image_routing.py /opt/hermes/agent/
 # Keep the tool interpreter in its virtual environment when invoked by its public command.
 RUN printf '#!/bin/sh\nexec /opt/cloud-tools/bin/python "$@"\n' >/usr/local/bin/cloud-python && chmod 0755 /usr/local/bin/cloud-python && ln -sf cloud-python /usr/local/bin/python3.11

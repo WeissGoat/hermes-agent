@@ -21,3 +21,16 @@ for i in range(6):
 assert [call.index for call in calls] == list(range(6))
 assert [json.loads(call.function.arguments)["path"] for call in calls] == [f"/work/{i}" for i in range(6)]
 print("Named relay profile and six independent stream slots passed")
+
+from agent import prompt_builder, system_prompt
+from types import SimpleNamespace
+
+identity, used_soul = system_prompt._identity_parts(
+    SimpleNamespace(load_soul_identity=False, skip_context_files=True), None
+)
+assert not used_soul and identity[0].startswith("你是一个 agent。")
+assert system_prompt.HERMES_AGENT_HELP_GUIDANCE.startswith("你是一个 agent。")
+assert "skill_view" not in system_prompt.HERMES_AGENT_HELP_GUIDANCE_NO_SKILLS
+assert prompt_builder.build_memory_guidance(False, False) == ""
+assert prompt_builder.STEER_MARKER_OPEN in system_prompt.STEER_CHANNEL_NOTE
+print("Cloud default identity and tool-aware guidance passed")

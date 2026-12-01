@@ -20,3 +20,8 @@ PLATFORM_HINT_TOOL_NOTES = {
         "answer back to you. Never fake controls with numbered lists or copy-to-clipboard text; those return nothing."
     ),
 }
+
+import os
+
+if os.getenv("HERMES_PROMPT_LOCALE") == "zh-CN":
+    from agent.cloud_prompt_zh import TELEGRAM_HINT as PLATFORM_HINT
