@@ -27,6 +27,7 @@ from agent.prompt_builder import (
     TOOL_USE_ENFORCEMENT_GUIDANCE, TOOL_USE_ENFORCEMENT_MODELS, drain_truncation_warnings,
 )
 from agent import prompt_builder as _pb
+from agent import prompt_replacements as wording
 from agent.runtime_cwd import resolve_agent_cwd, resolve_context_cwd
 from hermes_constants import get_default_hermes_root, get_hermes_home
 from utils import is_truthy_value
@@ -79,9 +80,10 @@ _TUI_EMBEDDED_PANE_CLARIFIER = (
 def _tui_embedded_pane_clarifier(hint: str) -> str:
     """Append the desktop embedded-terminal clarifier when ``HERMES_DESKTOP_TERMINAL``
     is set (only the desktop's TUI PTY, never the chat backend). Idempotent."""
-    if not hint or _TUI_EMBEDDED_PANE_CLARIFIER in hint or not is_truthy_value(os.getenv("HERMES_DESKTOP_TERMINAL")):
+    clarifier = wording.render("tui.embedded", _TUI_EMBEDDED_PANE_CLARIFIER)
+    if not hint or clarifier in hint or not is_truthy_value(os.getenv("HERMES_DESKTOP_TERMINAL")):
         return hint
-    return hint + _TUI_EMBEDDED_PANE_CLARIFIER
+    return hint + clarifier
 
 
 def _plugin_session_info(agent: Any) -> dict[str, str]:
@@ -304,10 +306,17 @@ def _tool_guidance_block(agent: Any) -> Optional[str]:
     _kanban_guidance = getattr(agent, "_kanban_worker_guidance", None)
     if _kanban_guidance is None and "kanban_show" in names and owned_kanban_task():
         _kanban_guidance = KANBAN_GUIDANCE
+    history = None
+    if "session_search" in names:
+        history = wording.render("history.direct", SESSION_SEARCH_GUIDANCE)
+    elif wording.template("history.deferred") is not None and {"tool_search", "tool_call"}.issubset(names):
+        from agent.tool_executor import _tool_search_scoped_names
+        if "session_search" in _tool_search_scoped_names(agent):
+            history = wording.render("history.deferred", "")
     tool_guidance = [
         memory_guidance,
-        SESSION_SEARCH_GUIDANCE if "session_search" in names else None,
-        SKILLS_GUIDANCE if "skill_manage" in names else None,
+        history,
+        wording.render("skills.maintenance", SKILLS_GUIDANCE) if "skill_manage" in names else None,
         _kanban_guidance,
     ]
     return " ".join(g for g in tool_guidance if g) or None
@@ -394,7 +403,6 @@ def _active_profile_line(agent: Any) -> str:
     (default) with ``~/.hermes/profiles/<active>/skills``.  Resolved from the
     agent's OWN home first (a build thread that lost the ContextVar would
     otherwise print "default" for a bot profile)."""
-    profile_label = "Active agent profile" if _pb._CLOUD_ZH else "Active Hermes profile"
     _agent_home_path = _agent_home(agent)
     active_profile = _active_profile_name(agent, _ambient_file_safety_profile_name)
     if active_profile == "default":
@@ -402,8 +410,10 @@ def _active_profile_line(agent: Any) -> str:
         # ROOT (get_hermes_home() on a bound profile session is the PROFILE dir).
         # Without one, keep the ambient (patchable) resolution byte-identical.
         _root_str = str(get_default_hermes_root() if _agent_home_path is not None else get_hermes_home())
+        if wording.template("runtime.profile_default") is not None:
+            return wording.render("runtime.profile_default", "", root=_root_str)
         return (
-            f"{profile_label}: default. Other profiles (if any) live "
+            "Active Hermes profile: default. Other profiles (if any) live "
             "under " + _root_str + "/profiles/<name>/. Each profile has its own "
             "skills/, plugins/, cron/, and memories/ that affect a different "
             "session than this one. Do not modify another profile's "
@@ -419,8 +429,10 @@ def _active_profile_line(agent: Any) -> str:
     # default profile's data sits at the ROOT (get_default_hermes_root()), which in ambient profile mode is
     # NOT get_hermes_home().
     default_root = get_default_hermes_root()
+    if wording.template("runtime.profile_named") is not None:
+        return wording.render("runtime.profile_named", "", name=active_profile, home=profile_home, root=str(default_root))
     return (
-        f"{profile_label}: {active_profile}. This session reads "
+        f"Active Hermes profile: {active_profile}. This session reads "
         f"and writes {profile_home}/. The default "
         f"profile's data lives at {default_root}/skills/, {default_root}/plugins/, "
         f"{default_root}/cron/, {default_root}/memories/ — those belong to a "
@@ -434,6 +446,8 @@ def _default_platform_hint(platform_key: str, tool_names: Any = ()) -> str:
     """Built-in hint, else the plugin adapter's ``platform_hint`` plus its ``platform_hint_tool_notes`` for
     tools in *tool_names* (the session's toolset), else ``""``."""
     hint = PLATFORM_HINTS.get(platform_key, "")
+    if hint and platform_key in {"cli", "tui", "desktop"}:
+        hint = wording.render(f"{platform_key}.hint", hint)
     if not hint and platform_key:
         try:
             from gateway.platform_registry import platform_registry
@@ -445,14 +459,17 @@ def _default_platform_hint(platform_key: str, tool_names: Any = ()) -> str:
                 discover_plugins()
                 _entry = platform_registry.get(platform_key)
             hint = (_entry and _entry.platform_hint) or ""
-            _notes = [note for tool, note in ((_entry and _entry.platform_hint_tool_notes) or {}).items()
+            if hint and platform_key == "telegram":
+                hint = wording.render("telegram.hint", hint)
+            _notes = [wording.render("telegram.clarify", note) if (platform_key, tool) == ("telegram", "clarify") else note
+                      for tool, note in ((_entry and _entry.platform_hint_tool_notes) or {}).items()
                       if tool in (tool_names or ())]
             if hint and _notes:
                 hint = " ".join([hint.rstrip(), *_notes])
         except Exception:
             pass
     if platform_key == "telegram" and hint and _telegram_rich_messages_enabled():
-        hint = hint.rstrip() + " " + TELEGRAM_RICH_MESSAGES_HINT
+        hint = hint.rstrip() + " " + wording.render("telegram.rich", TELEGRAM_RICH_MESSAGES_HINT)
     return hint
 
 
@@ -474,6 +491,7 @@ def _cron_delivery_hint(agent: Any) -> str:
     return f"Delivery destination ({deliver_key}): {hint}" if hint else ""
 
 
+@wording.scoped_to_agent
 def platform_hint(agent: Any) -> str:
     """Built-in/plugin platform hint + Telegram rich-messages opt-in + config
     override + desktop TUI clarifier; cron agents also carry their delivery channel's hint."""
@@ -580,7 +598,9 @@ def _identity_parts(agent: Any, ctx_len: Optional[int]) -> tuple[list[str], bool
     Returns ``(parts, soul_loaded)``."""
     wants_soul = agent.load_soul_identity or not agent.skip_context_files
     _soul_content = _pb.load_soul_md(ctx_len, home_override=_agent_home(agent)) if wants_soul else None
-    return ([_soul_content], True) if _soul_content else ([DEFAULT_AGENT_IDENTITY], False)
+    if _soul_content and _soul_content != DEFAULT_AGENT_IDENTITY:
+        return [_soul_content], True
+    return [wording.render("identity.default", DEFAULT_AGENT_IDENTITY)], bool(_soul_content)
 
 
 def _guidance_parts(agent: Any) -> list[str]:
@@ -589,8 +609,8 @@ def _guidance_parts(agent: Any) -> list[str]:
     if agent.valid_tool_names:
         parts += [
             text for flag, text in (
-                ("_task_completion_guidance", TASK_COMPLETION_GUIDANCE),
-                ("_parallel_tool_call_guidance", PARALLEL_TOOL_CALL_GUIDANCE),
+                ("_task_completion_guidance", wording.render("task.completion", TASK_COMPLETION_GUIDANCE)),
+                ("_parallel_tool_call_guidance", wording.render("task.parallel", PARALLEL_TOOL_CALL_GUIDANCE)),
             ) if getattr(agent, flag, True)
         ]
     parts.append(_tool_guidance_block(agent))  # None/empty entries are dropped by _join_tier
@@ -599,15 +619,16 @@ def _guidance_parts(agent: Any) -> list[str]:
     # Steering only lands inside tool results, so only reachable with tools; a one-shot has nobody to steer it.
     from agent.oneshot_footprint import agent_is_oneshot
     if not agent_is_oneshot(agent):
-        parts.append(STEER_CHANNEL_NOTE)
+        parts.append(wording.render("steering.update", STEER_CHANNEL_NOTE,
+                                    opening=_pb.STEER_MARKER_OPEN, closing=_pb.STEER_MARKER_CLOSE))
     # agent.tool_use_enforcement / agent.execution_guidance: "auto" (default)
     # matches the hardcoded model lists; true/false force; a list gives custom
     # model-name substrings.  Execution guidance is an independent gate so
     # DeepSeek/Kimi/Qwen-class models get it even with enforcement off.
     if _model_gate(agent._tool_use_enforcement, agent.model, TOOL_USE_ENFORCEMENT_MODELS):
-        parts.append(TOOL_USE_ENFORCEMENT_GUIDANCE)
+        parts.append(wording.render("task.tools", TOOL_USE_ENFORCEMENT_GUIDANCE))
         if any(g in (agent.model or "").lower() for g in ("gemini", "gemma")):
-            parts.append(GOOGLE_MODEL_OPERATIONAL_GUIDANCE)
+            parts.append(wording.render("task.gemini", GOOGLE_MODEL_OPERATIONAL_GUIDANCE))
     if _model_gate(getattr(agent, "_execution_guidance", "auto"), agent.model, EXECUTION_GUIDANCE_MODELS):
         from agent.prompt_builder import execution_guidance_text
         parts.append(execution_guidance_text(agent.valid_tool_names))
@@ -642,18 +663,18 @@ def _persisted_workspace_block(prompt: str, key: str) -> Optional[str]:
     """The workspace snapshot inside ``prompt`` taken for ``key`` (its ``- Root:`` is ``key`` or an
     ancestor); "" when the prompt has none; None when it has one for another root."""
     from agent.coding_context import WORKSPACE_BLOCK_HEADER
-    head = f"\n\n{WORKSPACE_BLOCK_HEADER}\n- Root: "
-    start = prompt.find(head)
-    if start < 0:
-        return ""
+    from agent.cloud_prompt_zh import WORKSPACE_HEADER_ZH
+    # Either shipped heading may be present on resume, regardless of today's profile setting.
+    headings = "|".join(re.escape(h) for h in (WORKSPACE_BLOCK_HEADER, WORKSPACE_HEADER_ZH))
+    matches = re.finditer(rf"\n\n(?:{headings})\n- Root: ([^\n]+)", prompt)
     cwd = Path(key).resolve()
-    while start >= 0:
-        block = prompt[start + 2:].split("\n\n", 1)[0]
-        root = Path(block.split("\n", 2)[1][len("- Root: "):]).resolve()
+    found = False
+    for match in matches:
+        found = True
+        root = Path(match.group(1)).resolve()
         if root == cwd or root in cwd.parents:
-            return block
-        start = prompt.find(head, start + 2)
-    return None
+            return prompt[match.start() + 2:].split("\n\n", 1)[0]
+    return None if found else ""
 
 
 def _session_prompt(agent: Any) -> Optional[str]:
@@ -738,7 +759,10 @@ def _post_workspace_parts(agent: Any) -> list[str]:
     if getattr(agent, "_environment_probe", True):
         try:
             from tools.env_probe import get_environment_probe_line
-            parts.append(get_environment_probe_line())
+            probe = get_environment_probe_line()
+            if probe.startswith("Python toolchain: "):
+                probe = wording.render("runtime.toolchain", probe, facts=probe.removeprefix("Python toolchain: "))
+            parts.append(probe)
         except Exception:
             pass  # Probe failure must never block prompt build.
     if getattr(agent, "_bot_mode_protocol", True):
@@ -768,6 +792,7 @@ def _join_tier(parts: list[Optional[str]]) -> str:
     return "\n\n".join(p.strip() for p in parts if p and p.strip())
 
 
+@wording.scoped_to_agent
 def build_system_prompt_parts(agent: Any, system_message: Optional[str] = None) -> dict[str, str]:
     """Assemble the system prompt as three ordered cache tiers: ``stable`` (identity,
     guidance and the coding brief), ``context`` (caller ``system_message``, project
@@ -785,13 +810,13 @@ def build_system_prompt_parts(agent: Any, system_message: Optional[str] = None) 
     # hermes-agent skill installed, so the variant is chosen after the skills
     # index is built; this slot holds its position.
     _help_guidance_slot = len(stable_parts)
-    stable_parts.append(HERMES_AGENT_HELP_GUIDANCE_NO_SKILLS)
+    stable_parts.append(wording.render("help.docs_only", HERMES_AGENT_HELP_GUIDANCE_NO_SKILLS))
     stable_parts.extend(_guidance_parts(agent))
     skills_prompt = _skills_prompt(agent)
     # Skill-pointer variant requires BOTH skill_view AND the hermes-agent skill
     # in the rendered index (pure string check — inherits the index's stability).
     if "skill_view" in (agent.valid_tool_names or set()) and "- hermes-agent:" in skills_prompt:
-        stable_parts[_help_guidance_slot] = HERMES_AGENT_HELP_GUIDANCE
+        stable_parts[_help_guidance_slot] = wording.render("help.with_skill", HERMES_AGENT_HELP_GUIDANCE)
     stable_parts.extend(_alibaba_identity_part(agent))
     # Pinned skills are per-agent constants (resolved once), so they live in the stable prefix.
     stable_parts.extend(_auto_load_parts(agent))
@@ -829,8 +854,9 @@ def build_system_prompt_parts(agent: Any, system_message: Optional[str] = None) 
     # host examples cannot shadow it during persisted-prompt validation.
     if environment_hints:
         # Embedder hints are prose too; reserve the delimiter for the renderer.
-        environment_hints = environment_hints.replace(_pb.RUNTIME_ENVIRONMENT_HEADING, "> " + _pb.RUNTIME_ENVIRONMENT_HEADING)
-        volatile_parts.append(f"{_pb.RUNTIME_ENVIRONMENT_HEADING}\n\n{environment_hints}\n\n{_pb.RUNTIME_ENVIRONMENT_END}")
+        heading, end = wording.runtime_boundary(_pb.RUNTIME_ENVIRONMENT_HEADING, _pb.RUNTIME_ENVIRONMENT_END)
+        environment_hints = environment_hints.replace(heading, "> " + heading)
+        volatile_parts.append(f"{heading}\n\n{environment_hints}\n\n{end}")
     return {"stable": _join_tier(stable_parts), "context": _join_tier(context_parts), "volatile": _join_tier(volatile_parts)}
 
 

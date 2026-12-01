@@ -1,0 +1,113 @@
+"""Profile-scoped wording for renderer-owned prompt blocks; no transcript-wide rewriting."""
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from functools import wraps
+import logging
+import re
+
+from agent.cloud_prompt_zh import BOUNDARY_ZH, WORDING, WORKSPACE_HEADER_ZH
+
+logger = logging.getLogger(__name__)
+_FIELDS = re.compile(r"\{([a-z_]+)\}")
+_STRUCTURAL_KEYS = {"runtime.boundary", "coding.workspace_heading"}
+
+
+@dataclass(frozen=True)
+class PromptReplacements:
+    preset: bool = False
+    originals: frozenset[str] = frozenset()
+    custom: tuple[tuple[str, str], ...] = ()
+
+
+ORIGINAL = PromptReplacements()
+_current = ContextVar("hermes_prompt_replacements", default=ORIGINAL)
+
+
+def from_config(section) -> PromptReplacements:
+    """Read agent.prompt_replacements. Invalid overrides keep the upstream block."""
+    if not isinstance(section, dict):
+        return ORIGINAL
+    preset = section.get("preset") == "cloud-zh"
+    disabled, custom = set(), []
+    overrides = section.get("overrides")
+    for key, value in (overrides.items() if isinstance(overrides, dict) else ()):
+        if key not in WORDING and key not in _STRUCTURAL_KEYS:
+            logger.warning("Ignoring an unknown agent.prompt_replacements override")
+            continue
+        if value is None:
+            disabled.add(key)
+        elif (key not in _STRUCTURAL_KEYS and isinstance(value, str) and value.strip()
+              and set(_FIELDS.findall(value)) == set(_FIELDS.findall(WORDING[key]))):
+            custom.append((key, value))
+        else:
+            disabled.add(key)
+            logger.warning("Invalid prompt override for %s; using the upstream block", key)
+    return PromptReplacements(preset, frozenset(disabled), tuple(sorted(custom)))
+
+
+def from_active_profile() -> PromptReplacements:
+    from hermes_cli.config import load_config_readonly
+    try:
+        agent_config = load_config_readonly().get("agent")
+        return from_config(agent_config.get("prompt_replacements") if isinstance(agent_config, dict) else None)
+    except Exception as exc:
+        logger.warning("Cannot read prompt replacements (%s); using upstream wording", type(exc).__name__)
+        return ORIGINAL
+
+
+def for_agent(agent) -> PromptReplacements:
+    value = getattr(agent, "_prompt_replacements", None)
+    return value if isinstance(value, PromptReplacements) else ORIGINAL
+
+
+@contextmanager
+def scope(settings):
+    token = _current.set(settings)
+    try:
+        yield
+    finally:
+        _current.reset(token)
+
+
+def scoped_to_agent(render):
+    @wraps(render)
+    def scoped(agent, *args, **kwargs):
+        with scope(for_agent(agent)):
+            return render(agent, *args, **kwargs)
+    return scoped
+
+
+def current() -> PromptReplacements:
+    """Also partitions the shared rendered skills cache."""
+    return _current.get()
+
+
+def template(key):
+    settings = current()
+    if key in settings.originals:
+        return None
+    if settings.custom:
+        for name, value in settings.custom:
+            if name == key:
+                return value
+    return WORDING.get(key) if settings.preset else None
+
+
+def render(key, original, **fields):
+    selected = template(key)
+    if selected is None:
+        return original
+    # Only fixed, named fields in the template are expanded. A user-provided field
+    # value is inserted once, verbatim, even if it contains braces or another field.
+    return _FIELDS.sub(lambda m: fields[m[1]], selected) if fields else selected
+
+
+def runtime_boundary(heading, end):
+    settings = current()
+    return BOUNDARY_ZH if settings.preset and "runtime.boundary" not in settings.originals else (heading, end)
+
+
+def workspace_heading(original):
+    settings = current()
+    return WORKSPACE_HEADER_ZH if settings.preset and "coding.workspace_heading" not in settings.originals else original

@@ -265,10 +265,7 @@ def _build_child_agent(
     # as auxiliary.review.
     delegation_cfg = delegate_tool_config._load_config()
     child_toolsets, child_disabled_toolsets = _resolve_child_toolsets(parent_agent, toolsets, effective_role)
-    child_prompt = _build_child_system_prompt(
-        workspace_path=_resolve_workspace_hint(parent_agent), role=effective_role,
-        max_spawn_depth=max_spawn, child_depth=child_depth,
-    )
+    workspace_path = _resolve_workspace_hint(parent_agent)
     parent_api_key = getattr(parent_agent, "api_key", None)
     if (not parent_api_key) and hasattr(parent_agent, "_client_kwargs"):
         parent_api_key = parent_agent._client_kwargs.get("api_key")
@@ -282,6 +279,12 @@ def _build_child_agent(
         model=model or getattr(parent_agent, "model", None), toolsets=child_toolsets, session_ref=child_session_ref,
     )
     with delegated_profile_scope(profile_home):
+        from agent import prompt_replacements as wording
+        with wording.scope(wording.from_active_profile()):
+            child_prompt = _build_child_system_prompt(
+                workspace_path=workspace_path, role=effective_role,
+                max_spawn_depth=max_spawn, child_depth=child_depth,
+            )
         rt = _resolve_child_runtime(
             parent_agent, delegation_cfg, parent_api_key, model=model, override_provider=override_provider,
             override_base_url=override_base_url, override_api_key=override_api_key, override_api_mode=override_api_mode,

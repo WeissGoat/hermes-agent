@@ -15,6 +15,7 @@ import logging
 from typing import Any, List
 
 from session_rules.turns import flatten_message_text
+from agent.cloud_prompt_zh import BOUNDARY_ZH
 from agent.prompt_builder import RUNTIME_ENVIRONMENT_END, RUNTIME_ENVIRONMENT_HEADING
 
 logger = logging.getLogger("run_agent")
@@ -32,8 +33,12 @@ def split_runtime_boundary(prompt: str) -> tuple:
     """``(identity, runtime_marker, runtime)`` of a persisted prompt.  Legacy prose may quote
     the runtime heading, but only the new renderer ENDS in the boundary; when the marker is
     empty the whole prompt is identity."""
-    identity, runtime_marker, runtime = prompt.rpartition(f"\n\n{RUNTIME_ENVIRONMENT_HEADING}\n\n")
-    return (identity, runtime_marker, runtime) if prompt.endswith(RUNTIME_ENVIRONMENT_END) else (prompt, "", "")
+    for heading, end in ((RUNTIME_ENVIRONMENT_HEADING, RUNTIME_ENVIRONMENT_END), BOUNDARY_ZH):
+        if prompt.endswith(end):
+            identity, marker, runtime = prompt.rpartition(f"\n\n{heading}\n\n")
+            if marker:
+                return identity, marker, runtime
+    return prompt, "", ""
 
 
 def runtime_host_value(prompt: str, label: str) -> str:

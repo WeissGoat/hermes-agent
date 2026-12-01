@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
+from agent import cloud_prompt_zh, prompt_replacements as wording
 from hermes_cli._subprocess_compat import bounded_git_probe
 
 logger = logging.getLogger("hermes.coding_context")
@@ -347,14 +348,19 @@ class RuntimeMode:
         prefix: list[str] = []
         if self.profile.guidance:
             brief = self.profile.guidance
-            if valid_tool_names is not None and "todo_list" not in valid_tool_names:
+            has_todo = valid_tool_names is None or "todo_list" in valid_tool_names
+            if brief == CODING_AGENT_GUIDANCE and wording.template("coding.brief") is not None:
+                brief = wording.render("coding.brief", brief, todo=cloud_prompt_zh.coding_todo(has_todo))
+            elif not has_todo:
                 brief = brief.replace(_TODO_SENTENCE, _NO_TODO_SENTENCE)
             family = _model_family(self.model)
             if family is not None:
-                brief = f"{brief}\n{_EDIT_FORMAT_GUIDANCE[family][1]}"
+                edit_hint = wording.render(f"coding.edit_{family}", _EDIT_FORMAT_GUIDANCE[family][1])
+                brief = f"{brief}\n{edit_hint}"
             prefix.append(brief)
         workspace = build_coding_workspace_block(self.cwd) if workspace_block is None else workspace_block
-        trailing = [f"Operator instructions (from config):\n{self.instructions}"] if self.instructions else []
+        trailing = [wording.render("coding.operator", f"Operator instructions (from config):\n{self.instructions}",
+                                   instructions=self.instructions)] if self.instructions else []
         return prefix, [workspace] if workspace else [], trailing
 
     def system_blocks(self) -> list[str]:
@@ -545,7 +551,7 @@ def build_coding_workspace_block(cwd: Optional[str | Path] = None) -> str:
     if root is None:
         return ""
     lines = [
-        WORKSPACE_BLOCK_HEADER,
+        wording.workspace_heading(WORKSPACE_BLOCK_HEADER),
         f"- Root: {root}",
     ]
     if git_root is not None:
