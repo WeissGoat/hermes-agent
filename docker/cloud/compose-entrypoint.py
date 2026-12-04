@@ -1,0 +1,21 @@
+"""Seed the Compose deployment's prompt preset before starting Hermes."""
+
+import os
+import sys
+
+from hermes_cli.config import atomic_config_write, get_config_path, require_readable_config_before_write
+
+
+def seed_prompt_preset(preset):
+    path = get_config_path()
+    config = require_readable_config_before_write(path)
+    agent = config.setdefault("agent", {})
+    if "prompt_replacements" not in agent:
+        agent["prompt_replacements"] = {"preset": preset}
+        atomic_config_write(path, config)
+
+
+if __name__ == "__main__":
+    seed_prompt_preset(sys.argv[1])
+    upstream = "/opt/hermes/docker/entrypoint-dispatch.sh"
+    os.execv(upstream, [upstream, *sys.argv[2:]])

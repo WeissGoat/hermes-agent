@@ -4,6 +4,6 @@ FROM ${CLOUD_IMAGE}
 RUN uv pip install --no-cache --python /opt/cloud-tools/bin/python fastapi uvicorn python-multipart python-dotenv requests
 COPY batch-todo-web/ /etc/s6-overlay/s6-rc.d/batch-todo-web/
 COPY cloudflared-tunnel/ /etc/s6-overlay/s6-rc.d/cloudflared-tunnel/
-RUN sed -i 's|/opt/hermes/.venv/bin/uvicorn|/opt/cloud-tools/bin/uvicorn|' /etc/s6-overlay/s6-rc.d/batch-todo-web/run && \
-    chmod 0755 /etc/s6-overlay/s6-rc.d/batch-todo-web/run /etc/s6-overlay/s6-rc.d/cloudflared-tunnel/run && \
+# The WebApp imports the Hermes gateway and uses its installed Telegram adapter.
+RUN chmod 0755 /etc/s6-overlay/s6-rc.d/batch-todo-web/run /etc/s6-overlay/s6-rc.d/cloudflared-tunnel/run && \
     touch /etc/s6-overlay/s6-rc.d/user/contents.d/batch-todo-web /etc/s6-overlay/s6-rc.d/user/contents.d/cloudflared-tunnel

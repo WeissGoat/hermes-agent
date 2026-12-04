@@ -60,3 +60,5 @@ agent:
 云端镜像 CI 会直接读取固定的官方基础镜像，核对身份与帮助、记忆、历史搜索及技能的英文输出。上游这些段落变化时，检查会列出需要重新对照的组名。该检查只在构建验证时运行。
 
 全部中文模板与占位符见 [agent/cloud_prompt_zh.py](../../agent/cloud_prompt_zh.py)。更换上游版本时，可对照同一请求在官方镜像、无配置候选和已启用预设候选中的出站系统段。
+
+候选 Compose 启动时会检查挂载的当前 profile。若缺少 `agent.prompt_replacements`，它会在原配置中补入 `preset: cloud-zh`。已有的设置会保留，包括显式关闭替换的 `prompt_replacements: {}`。直接运行镜像仍按 profile 自身的配置取值。

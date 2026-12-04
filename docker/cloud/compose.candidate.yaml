@@ -3,5 +3,6 @@ services:
   hermes:
     image: hermes-cloud-services:v0.23.5-candidate
     build: !reset null
+    entrypoint: ["/opt/hermes/.venv/bin/python", "/opt/hermes/docker/cloud/compose-entrypoint.py", "cloud-zh"]
     environment:
       PATH: /opt/hermes/bin:/opt/data/.local/bin:/opt/hermes/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
