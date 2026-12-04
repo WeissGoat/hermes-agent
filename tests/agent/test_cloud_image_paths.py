@@ -69,3 +69,21 @@ def test_stripped_native_result_never_claims_pixels_were_delivered():
     result = _build_native_vision_tool_result("img.png", "", "data:image/png;base64,AA==", 1)
     text = agent._tool_result_content_for_active_model("vision_analyze", result)
     assert "No pixels" in text and "attached natively" not in text
+
+@pytest.mark.parametrize("same_relay", [True, False])
+def test_anthropic_catalog_probe_stays_on_same_relay(monkeypatch, same_relay):
+    from agent.image_routing import _probe_route_catalog
+    catalog = Mock(return_value=True)
+    monkeypatch.setattr("providers.get_provider_profile", lambda name: SimpleNamespace(catalog_vision_support=catalog))
+    cfg = {"providers": {
+        "cpa-anthropic": {"base_url": "http://a.test/relay", "api_key": "anthropic-fixture"},
+        "cpa-gemini": {"base_url": "http://a.test/relay/v1beta" if same_relay else "http://b.test/v1beta",
+                       "api_key": "catalog-fixture"},
+    }}
+    verdict = _probe_route_catalog("custom:cpa-anthropic", "selected", cfg)
+    if same_relay:
+        assert verdict is True
+        catalog.assert_called_once_with("selected", "http://a.test/relay/v1beta", "catalog-fixture")
+    else:
+        assert verdict is None
+        catalog.assert_not_called()

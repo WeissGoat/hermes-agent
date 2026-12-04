@@ -286,19 +286,29 @@ def _probe_route_catalog(provider, model, cfg):
     from providers import get_provider_profile
     from hermes_cli.config import get_env_value
 
-    probe = getattr(get_provider_profile(provider), "catalog_vision_support", None)
-    if not probe:
-        return None
-    entry = (cfg or {}).get("providers", {}).get(provider.removeprefix("custom:"), {})
-    base_url = entry.get("base_url")
+    providers = _dict_or_empty(_dict_or_empty(cfg).get("providers"))
+    name = provider.removeprefix("custom:")
+    entry = _dict_or_empty(providers.get(name))
+    base_url = _clean_str(entry.get("base_url")).rstrip("/")
     if not base_url:
         return None
-    # Catalog aliases on another protocol may have an explicit per-model override.
-    if provider.removeprefix("custom:") == "cpa-gemini":
-        root = base_url.rstrip("/").removesuffix("/v1beta")
-        for sibling in ("cpa-anthropic", "cpa-chat", "cpa"):
-            peer = _dict_or_empty((cfg or {}).get("providers", {}).get(sibling))
-            if _clean_str(peer.get("base_url")).rstrip("/").removesuffix("/v1") == root:
+    # CPA exposes each protocol on a separate path. Ask only the catalog for
+    # this same relay and authenticate with the catalog route's own credential.
+    if name in {"cpa-anthropic", "cpa-chat", "cpa"}:
+        native = _dict_or_empty(providers.get("cpa-gemini"))
+        native_base = _clean_str(native.get("base_url")).rstrip("/")
+        if not native_base or base_url.removesuffix("/v1") != native_base.removesuffix("/v1beta"):
+            return None
+        name, entry, base_url = "cpa-gemini", native, native_base
+    probe = getattr(get_provider_profile(name), "catalog_vision_support", None)
+    if not probe:
+        return None
+    if name == "cpa-gemini":
+        root = base_url.removesuffix("/v1beta")
+        for sibling in ("cpa-gemini", "cpa-anthropic", "cpa-chat", "cpa"):
+            peer = _dict_or_empty(providers.get(sibling))
+            peer_base = _clean_str(peer.get("base_url")).rstrip("/")
+            if peer_base.removesuffix("/v1beta").removesuffix("/v1") == root:
                 override = _model_supports_vision_override(peer.get("models"), model)
                 if override is not None:
                     return override
