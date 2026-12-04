@@ -223,12 +223,15 @@ def _route_turn_images(agent, prompt: Any, images: list[str]) -> Any:
         mode = decide_image_input_mode(
             _provider, _model, _tui_load_config(),
             requested_provider=getattr(agent, "requested_provider", ""))
-        if getattr(agent, "api_mode", "") == "codex_app_server":
+        if getattr(agent, "api_mode", "") == "codex_app_server" and mode != "path":
             mode = "text"
     except Exception as _img_exc:
         print(f"[tui_gateway] image_routing decision failed, defaulting to text: {_img_exc}",
               file=sys.stderr)
         mode = "text"
+    if mode == "path":
+        from agent.image_routing import image_path_message
+        return image_path_message(prompt, images)
     if mode != "native":
         return _build_image_ref_message(prompt, images)
     try:

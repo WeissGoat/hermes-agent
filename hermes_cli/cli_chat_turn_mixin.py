@@ -339,6 +339,9 @@ class CLIChatTurnMixin:
             logging.debug("image_routing decision failed, defaulting to text: %s", _img_exc)
             _img_mode = "text"
 
+        if _img_mode == "path":
+            from agent.image_routing import image_path_message
+            return image_path_message(text, map(str, images))
         if _img_mode == "native":
             try:
                 _img_str_paths = [str(p) for p in images]

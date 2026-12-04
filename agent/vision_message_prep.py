@@ -204,6 +204,14 @@ class VisionMessagePrepMixin:
     # Same transform for the Anthropic route (callers/tests patch this name independently).
     _prepare_anthropic_messages_for_api = _prepare_messages_for_non_vision_model
 
+    @staticmethod
+    def _undelivered_image_summary(tool_name: str, result: dict) -> str:
+        notice = f"[Image not delivered] No pixels from {tool_name} reached the model. Do not guess the image contents."
+        if (result.get("meta") or {}).get("native_vision"):
+            return notice
+        summary = _multimodal_text_summary(result)
+        return f"{notice}\n{summary}" if summary else notice
+
     def _tool_result_content_for_active_model(self, tool_name: str, result: Any) -> Any:
         """Tool message content that is safe for the active model. Text-only providers must not receive
         image parts: a rejected tool result becomes canonical history and can break the next user turn."""
@@ -223,7 +231,7 @@ class VisionMessagePrepMixin:
                     "content — sending text summary",
                     tool_name, getattr(self, "provider", ""),
                 )
-                return _multimodal_text_summary(result)
+                return self._undelivered_image_summary(tool_name, result)
             key = _provider_model_key(self)
             if key in (getattr(self, "_no_list_tool_content_models", None) or ()):
                 logger.debug(
@@ -231,10 +239,10 @@ class VisionMessagePrepMixin:
                     "content this session — sending text summary",
                     tool_name, key[0], key[1],
                 )
-                return _multimodal_text_summary(result)
+                return self._undelivered_image_summary(tool_name, result)
             return content
 
-        summary = _multimodal_text_summary(result)
+        summary = self._undelivered_image_summary(tool_name, result)
         if tool_name == "computer_use":
             return json.dumps({
                 "error": (

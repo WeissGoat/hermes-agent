@@ -4,18 +4,30 @@ COPY --chmod=0644 plugins/model-providers/google/__init__.py plugins/model-provi
 COPY --chmod=0644 hermes_cli/runtime_provider_custom.py /opt/hermes/hermes_cli/
 COPY --chmod=0644 gateway/outbound/send.py /opt/hermes/gateway/outbound/
 COPY --chmod=0644 agent/status_output.py /opt/hermes/agent/
-RUN apt-get update && apt-get install -y --no-install-recommends 7zip gh git-lfs jq poppler-utils rsync unzip zip libmagic1 && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends 7zip gh git-lfs jq poppler-utils rsync unzip zip libmagic1 xvfb xauth fonts-wqy-zenhei fonts-noto-color-emoji fonts-liberation libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 && rm -rf /var/lib/apt/lists/*
+COPY docker/cloud/requirements-skills.txt /opt/hermes/docker/cloud/
 RUN set -eu; ln -s /opt/hermes/tools/uv-*-linux-x64/uv /usr/local/bin/uv; \
-    uv python install 3.11 --install-dir /opt/cloud-python && \
-    uv venv --python "$(find /opt/cloud-python -name python3.11 -type f | head -1)" /opt/cloud-tools && \
-    uv pip install --python /opt/cloud-tools/bin/python pip ddgs beautifulsoup4 pyquery loguru natsort exifread patool python-magic send2trash argon2-cffi requirements-parser uvicorn && \
-    ln -s /opt/cloud-tools/bin/python /usr/local/bin/python3.11
-ENV UV_CACHE_DIR=/opt/data/cache/uv UV_PYTHON_INSTALL_DIR=/opt/data/cache/uv-python
+    uv python install 3.11.15 --install-dir /opt/hermes/python && \
+    python311="$(find /opt/hermes/python -name python3.11 -type f | head -1)" && \
+    uv venv --python "$python311" /opt/cloud-tools && \
+    uv pip install --no-cache --python /opt/cloud-tools/bin/python pip -r /opt/hermes/docker/cloud/requirements-skills.txt && \
+    ln -s "$python311" /usr/bin/python3.11
+# Older skills also invoke the Hermes interpreter by absolute path. Append their
+# libraries after the pinned app packages, so the Hermes SDK stack stays first.
+RUN set -eu; py=/opt/hermes/.venv/bin/python; \
+    uv pip install --no-cache --python "$py" --target /opt/cloud-skill-libs -r /opt/hermes/docker/cloud/requirements-skills.txt && \
+    purelib="$("$py" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')" && \
+    echo /opt/cloud-skill-libs > "$purelib/cloud-skills.pth"
+ENV UV_CACHE_DIR=/opt/data/cache/uv UV_PYTHON_INSTALL_DIR=/opt/data/cache/uv-python UV_LINK_MODE=copy
 COPY --chmod=0644 agent/system_prompt.py agent/prompt_builder.py agent/prompt_replacements.py agent/cloud_prompt_zh.py agent/agent_init.py agent/surface_switch.py agent/coding_context.py /opt/hermes/agent/
 COPY --chmod=0644 tools/delegate_tool.py tools/delegate_tool_progress.py tools/delegate_tool_child_run.py /opt/hermes/tools/
 COPY --chmod=0644 hermes_cli/config_defaults.py /opt/hermes/hermes_cli/
 COPY --chmod=0644 docker/cloud/smoke.py /opt/hermes/docker/cloud/smoke.py
 RUN --mount=type=tmpfs,target=/opt/data /opt/hermes/.venv/bin/python /opt/hermes/docker/cloud/smoke.py
-COPY --chmod=0644 agent/image_routing.py /opt/hermes/agent/
+COPY --chmod=0644 agent/image_routing.py agent/vision_message_prep.py /opt/hermes/agent/
+COPY --chmod=0644 tools/vision_tools.py /opt/hermes/tools/
+COPY --chmod=0644 tui_gateway/prompt_turn.py /opt/hermes/tui_gateway/
+COPY --chmod=0644 gateway/run_inbound.py /opt/hermes/gateway/
+COPY --chmod=0644 hermes_cli/cli_chat_turn_mixin.py hermes_cli/cli_single_query.py /opt/hermes/hermes_cli/
 # Keep the tool interpreter in its virtual environment when invoked by its public command.
 RUN printf '#!/bin/sh\nexec /opt/cloud-tools/bin/python "$@"\n' >/usr/local/bin/cloud-python && chmod 0755 /usr/local/bin/cloud-python && ln -sf cloud-python /usr/local/bin/python3.11

@@ -1,0 +1,7 @@
+# Overlay for the existing cloud Compose project. Inspect with "docker compose config".
+services:
+  hermes:
+    image: hermes-cloud-services:v0.23.5-candidate
+    build: !reset null
+    environment:
+      PATH: /opt/hermes/bin:/opt/data/.local/bin:/opt/hermes/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

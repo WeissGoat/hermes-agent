@@ -577,8 +577,20 @@ def _native_tool_result_images(provider: str, model: str, cfg: Optional[dict[str
     (``agent.image_input_mode``, an explicit ``auxiliary.vision`` backend, the catalog) AND the
     route accepts images inside tool results. One predicate, so the lane never depends on which
     tool produced the image."""
-    from agent.image_routing import decide_image_input_mode
-    return decide_image_input_mode(provider, model, cfg) == "native" and _accepts_tool_result_images(provider, model, cfg)
+    from agent.image_routing import _lookup_supports_vision, _runtime_main, decide_image_input_mode
+    mode = decide_image_input_mode(provider, model, cfg)
+    if mode == "path":
+        # An explicit inspection may return pixels even when automatic inspection is disabled.
+        route = provider.removeprefix("custom:")
+        if route == "custom" and provider == _runtime_main("provider") and model == _runtime_main("model"):
+            route = _runtime_main("requested_provider").removeprefix("custom:") or route
+        if route == "cpa" or route.startswith("cpa-"):
+            api_mode = ((cfg or {}).get("providers", {}).get(route) or {}).get("api_mode")
+            if route != "cpa-gemini" and api_mode != "anthropic_messages":
+                return False
+        return (_lookup_supports_vision(provider, model, cfg) is True
+                and _accepts_tool_result_images(route, model, cfg))
+    return mode == "native" and _accepts_tool_result_images(provider, model, cfg)
 
 
 def _should_use_native_vision_fast_path() -> bool:

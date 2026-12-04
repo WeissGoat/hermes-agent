@@ -355,6 +355,9 @@ def _route_single_query_images(cli, query, effective_query, single_query_images,
             return cli._preprocess_images_with_vision(query, single_query_images, announce=False)
         return effective_query
 
+    if _img_mode == "path":
+        from agent.image_routing import image_path_message
+        return image_path_message(query or "", [*map(str, single_query_images or []), *(single_query_image_urls or [])])
     if _img_mode != "native" or _build_parts is None:
         return _text_fallback()
     try:

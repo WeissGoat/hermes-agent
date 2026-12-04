@@ -1548,6 +1548,10 @@ class GatewayInboundMixin(
         _img_mode = await asyncio.to_thread(
             self._decide_image_input_mode, source=source, session_key=session_key,
         )
+        if _img_mode == "path":
+            from agent.image_routing import image_path_message
+            from tools.credential_files import to_agent_visible_cache_path
+            return image_path_message(message_text, (to_agent_visible_cache_path(p) for p in image_paths))
         if _img_mode == "native":
             self._session_state(session_key).persistent.native_image_paths = list(image_paths)
             logger.info(

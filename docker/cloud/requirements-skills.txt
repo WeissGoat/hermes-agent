@@ -1,0 +1,21 @@
+# Cloud skill imports shared by the existing workflows and the tool interpreter.
+argon2-cffi
+beautifulsoup4
+ddgs
+edge-tts
+exifread
+gradio-client
+huggingface-hub
+loguru
+markdown
+natsort
+numpy
+patool
+pillow
+pyquery
+python-magic
+PyYAML
+requirements-parser
+send2trash
+tabulate
+weasyprint

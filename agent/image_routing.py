@@ -3,7 +3,7 @@
 ``native`` attaches images as OpenAI-style ``image_url`` parts; ``text`` runs
 ``vision_analyze`` up-front and prepends the lossy description (right for
 non-vision models). :func:`decide_image_input_mode` picks once per turn from
-``agent.image_input_mode`` (``auto`` | ``native`` | ``text``): in ``auto`` an
+``agent.image_input_mode`` (``auto`` | ``native`` | ``text`` | ``path``): in ``auto`` an
 explicit ``auxiliary.vision`` backend forces ``text`` even for vision-capable
 main models (``native`` is the absolute override); else ``supports_vision``
 (config override or catalog) decides. ``vision_analyze`` stays a tool regardless.
@@ -24,7 +24,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 logger = logging.getLogger(__name__)
 
 
-_VALID_MODES = frozenset({"auto", "native", "text"})
+_VALID_MODES = frozenset({"auto", "native", "text", "path"})
 
 
 # Extensions extract_image_refs() auto-attaches. Documents/archives are excluded:
@@ -293,6 +293,15 @@ def _probe_route_catalog(provider, model, cfg):
     base_url = entry.get("base_url")
     if not base_url:
         return None
+    # Catalog aliases on another protocol may have an explicit per-model override.
+    if provider.removeprefix("custom:") == "cpa-gemini":
+        root = base_url.rstrip("/").removesuffix("/v1beta")
+        for sibling in ("cpa-anthropic", "cpa-chat", "cpa"):
+            peer = _dict_or_empty((cfg or {}).get("providers", {}).get(sibling))
+            if _clean_str(peer.get("base_url")).rstrip("/").removesuffix("/v1") == root:
+                override = _model_supports_vision_override(peer.get("models"), model)
+                if override is not None:
+                    return override
     key = entry.get("api_key") or (get_env_value(entry["key_env"]) if entry.get("key_env") else None)
     return probe(model, base_url, key)
 
@@ -408,13 +417,42 @@ def _lookup_supports_vision(
 
     for label, probe in _VISION_PROBES:
         try:
-            verdict = probe(provider, model, cfg)
+            probe_provider = requested_provider if label == "route catalog" and requested_provider else provider
+            verdict = probe(probe_provider, model, cfg)
         except Exception as exc:  # pragma: no cover - defensive
             logger.debug("image_routing: %s failed for %s:%s — %s", label, provider, model, exc)
             continue
         if verdict is not None:
             return verdict
     return None
+
+
+def image_path_message(text: str, refs: Iterable[str]) -> str:
+    """Pass references to the model without reading or pre-analyzing the attachments."""
+    notes = []
+    for ref in refs:
+        if not ref:
+            continue
+        if str(ref).startswith("data:"):
+            # Inline uploads have no reusable path. Never paste their base64 into chat.
+            from gateway.platforms.base import cache_image_from_bytes
+            from tools.image_source import ImageResolutionError, _resolve_data_url
+            try:
+                data, _ = _resolve_data_url(str(ref))
+                mime = _sniff_mime_from_bytes(data)
+                if not mime:
+                    raise ValueError("unrecognized image format")
+                ref = cache_image_from_bytes(data, "." + mime.split("/")[-1].replace("jpeg", "jpg"))
+            except (ImageResolutionError, ValueError, OSError):
+                notes.append("[Inline image unavailable: could not prepare a local image file.]")
+                continue
+        notes.append(f"[Attached image: {ref}]")
+    if not notes:
+        return text
+    notes.append("Use vision_analyze with the image path or URL if visual inspection is needed.")
+    if text:
+        notes.append(text)
+    return "\n\n".join(notes)
 
 
 def decide_image_input_mode(
@@ -424,7 +462,7 @@ def decide_image_input_mode(
     *,
     requested_provider: str = "",
 ) -> str:
-    """Return ``"native"`` or ``"text"`` for the given turn (``cfg`` None behaves as
+    """Return the attachment route (native, text or path) for the given turn (``cfg`` None behaves as
     auto; ``requested_provider`` is the identity before runtime canonicalization)."""
     mode_cfg = _coerce_mode(_dict_or_empty(_dict_or_empty(cfg).get("agent")).get("image_input_mode"))
     if mode_cfg != "auto":

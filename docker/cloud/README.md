@@ -8,6 +8,14 @@ The optional private service image adds the existing batch web app and tunnel st
 
 For an upgrade rehearsal use a separate data directory, a temporary writable project mount and a private API gateway. Validate UID and file operations through a gateway turn. For the Gemini regression check six read_file calls in one assistant turn and compare all six returned file contents. Verify a tool round trip on Anthropic too. Exercise a consistent database copy before any production cutover.
 
+## 旧云端工作区
+
+显式配置 `agent.image_input_mode: path` 后，网关或 CLI 只发送图片引用。模型调用 `vision_analyze` 时按当前会话模型与协议选择原生工具图片或辅助描述。无此配置时沿用上游默认策略。
+
+候选提供旧项目使用的 CPython 3.11.15 安装路径，以及独立的 `python3.11` 工具环境。已有项目的虚拟环境继续使用其自身的包。云端技能的额外依赖在 Hermes 主解释器的锁定包之后加载。私有服务镜像另外安装批处理 Web 应用所需的 ASGI 依赖。
+
+复用部署参数时，将此目录的 `compose.candidate.yaml` 作为第二个 Compose 文件。用 `docker compose -f <生产-compose> -f <候选覆盖文件> config` 核对合并结果。该文件选用服务镜像、清除旧构建配置，并保留项目 uv 包装器及官方 Hermes CLI 入口的优先级。
+
 ## 配置候选镜像的提示词
 
 在该 profile 的 `config.yaml` 里配置 `agent.prompt_replacements`。省略整项或使用 `{}`，新会话使用当前版本 Hermes 的官方文案。要启用云端中文预设：
