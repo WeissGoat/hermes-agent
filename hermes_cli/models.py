@@ -2298,7 +2298,7 @@ def _probe_result(
 
 def probe_api_models(
     api_key: Optional[str], base_url: Optional[str], timeout: float = 5.0,
-    api_mode: Optional[str] = None, request_headers: Optional[dict[str, str]] = None, *, fresh: bool = False,
+    api_mode: Optional[str] = None, request_headers: Optional[dict[str, str]] = None, *, raw_picker_catalog: bool = False,
 ) -> dict[str, Any]:
     """Probe a ``/models`` endpoint with light URL heuristics (``base`` then ``base±/v1``).
     ``anthropic_messages`` mode sends ``x-api-key`` + ``anthropic-version`` instead of a bearer; the
@@ -2320,7 +2320,7 @@ def probe_api_models(
 
     tried: list[str] = []
     _neg_key = _probe_neg_key(normalized)
-    if _neg_key is not None and not fresh:
+    if _neg_key is not None and not raw_picker_catalog:
         _neg_seen = _probe_neg_cache.get(_neg_key)
         if _neg_seen is not None and (time.monotonic() - _neg_seen) < _PROBE_NEG_TTL:
             return _probe_result(
@@ -2357,6 +2357,8 @@ def probe_api_models(
             cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
             all_timed_out = all_timed_out and isinstance(cause, TimeoutError)
             continue
+        if raw_picker_catalog and (not isinstance(data, dict) or not isinstance(data.get("data"), list)):
+            continue  # some relays serve the catalog only at the alternate /v1 prefix
         if _neg_key is not None:
             _probe_neg_cache.pop(_neg_key, None)
         from hermes_cli.chat_catalog import note_catalog_item
@@ -2366,10 +2368,12 @@ def probe_api_models(
         while True:
             items = data.get("data", [])
             for item in items:
-                if isinstance(item, dict) and note_catalog_item(item):
+                model_id = item.get("id") if isinstance(item, dict) else None
+                if not isinstance(model_id, str) or not model_id:
                     continue
-                probed.append(item.get("id", ""))
-            if not fresh or not data.get("has_more"):
+                if raw_picker_catalog or not note_catalog_item(item):
+                    probed.append(model_id)
+            if not raw_picker_catalog or not data.get("has_more"):
                 break
             cursor = data.get("last_id") or (items[-1].get("id") if items else None)
             if not cursor or cursor in seen_cursors:

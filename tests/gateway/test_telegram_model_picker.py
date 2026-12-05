@@ -297,7 +297,7 @@ async def test_catalog_is_fetched_on_each_provider_tap_and_selection_uses_the_sn
     await tap("mg:1")
     buttons = _keyboard_buttons(query.edit_message_text.call_args.kwargs["reply_markup"])
     page = [b for b in buttons if b.callback_data.startswith("mm:")]
-    assert page and all(ids[int(b.callback_data[3:])] == b.text for b in page)
+    assert page and all(ids[int(b.callback_data.split(":")[1])] == b.text for b in page)
     assert loader.call_count == 1
     await tap("mb")
     await tap("mp:two")
@@ -312,4 +312,8 @@ async def test_catalog_is_fetched_on_each_provider_tap_and_selection_uses_the_sn
     loader.return_value = ids
     await tap("mp:two")
     await tap(page[0].callback_data)
+    switch.assert_not_awaited()  # this index belongs to an older snapshot
+    await tap("mg:1")
+    buttons = _keyboard_buttons(query.edit_message_text.call_args.kwargs["reply_markup"])
+    await tap(next(b.callback_data for b in buttons if b.text == page[0].text))
     switch.assert_awaited_once_with("12345", page[0].text, "two")

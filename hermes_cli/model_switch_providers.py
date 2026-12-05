@@ -158,7 +158,7 @@ def _fetch_picker_live_models(
     if fresh:
         from hermes_cli.models import probe_api_models
         return probe_api_models(api_key, api_url, timeout=timeout, request_headers=resolved_headers,
-                                api_mode=api_mode, fresh=True)["models"]
+                                api_mode=api_mode, raw_picker_catalog=True)["models"]
     generic_models = (cached_fetch_api_models if cache else fetch_api_models)(
         api_key, api_url, timeout=timeout, headers=resolved_headers, api_mode=api_mode)
     return generic_models if generic_models or use_native else None

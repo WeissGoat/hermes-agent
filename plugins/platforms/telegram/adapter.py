@@ -4047,10 +4047,11 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         page_buttons, page_meta = self._format_choice_page(buttons, page, self._PROVIDER_PAGE_SIZE)
         return self._paged_keyboard(page_buttons, page_meta, "mpv", [InlineKeyboardButton(t("platform.telegram.picker.cancel"), callback_data="mx")])
 
-    def _build_model_keyboard(self, models: list, page: int, provider: Optional[dict] = None) -> tuple:
+    def _build_model_keyboard(self, models: list, page: int, provider: Optional[dict] = None, *, snapshot="") -> tuple:
         """Show the wire ID verbatim; short callback indices address the displayed snapshot."""
         page_models, page_meta = self._format_choice_page(models, page, self._MODEL_PAGE_SIZE)
-        buttons = [InlineKeyboardButton(str(model), callback_data=f"mm:{i}")
+        suffix = f":{snapshot}" if snapshot else ""
+        buttons = [InlineKeyboardButton(str(model), callback_data=f"mm:{i}{suffix}")
                    for i, model in enumerate(page_models, start=page_meta["start"])]
         return self._paged_keyboard(buttons, page_meta, "mg", self._picker_back_cancel_row(), columns=1)
 
@@ -4071,7 +4072,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         pname = state.get("selected_provider_name", "")
         provider_slug = state.get("selected_provider", "")
         provider = next((p for p in state["providers"] if p["slug"] == provider_slug), None)
-        keyboard, page_info = self._build_model_keyboard(models, page, provider)
+        keyboard, page_info = self._build_model_keyboard(models, page, provider, snapshot=state.get("snapshot", ""))
         total = provider.get("total_models", len(models)) if provider else len(models)
         shown = len(models)
         extra = f"\n*{t('platform.telegram.picker.more_available', count=str(total - shown))}*" if total > shown else ""
@@ -4102,6 +4103,10 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
 
     async def _picker_selection(self, query, state: dict, raw_idx: str) -> Optional[tuple]:
         """Resolve ``mm:``/``mc:`` index → ``(idx, model_id, provider_slug, callback)``; answers + None on error."""
+        raw_idx, _, snapshot = raw_idx.partition(":")
+        if snapshot != state.get("snapshot", ""):
+            await answer_callback(query, _toast("platform.telegram.picker.expired_rerun"))
+            return None
         try:
             idx = int(raw_idx)
         except ValueError:
@@ -4165,6 +4170,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                     notice = "\n" + t("platform.telegram.picker.catalog_unavailable")
                 if self._model_picker_state.get(chat_id) is not state or state["latest_tap"] is not request:
                     return
+                state["snapshot"] = str(int(state.get("snapshot", 0)) + 1)
                 if models is not None:
                     provider.update(models=models, total_models=len(models))
             state["selected_provider"] = provider_slug
@@ -4198,7 +4204,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                 warning = None
             if warning is not None:
                 keyboard = InlineKeyboardMarkup([
-                    [InlineKeyboardButton(t("platform.telegram.picker.switch_anyway"), callback_data=f"mc:{idx}")], self._picker_back_cancel_row()])
+                    [InlineKeyboardButton(t("platform.telegram.picker.switch_anyway"), callback_data="mc:" + data[3:])], self._picker_back_cancel_row()])
                 await self._picker_edit(query, f"⚠ *{warning.title}*\n\n{warning.message}", keyboard,
                                         toast=_toast("platform.telegram.picker.confirm_selection"))
                 return

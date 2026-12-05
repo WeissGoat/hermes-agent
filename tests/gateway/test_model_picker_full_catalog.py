@@ -50,3 +50,34 @@ async def test_model_picker_receives_a_providers_whole_catalog(tmp_path, monkeyp
     assert row["total_models"] >= len(_MODELS)
     assert len(row["models"]) == row["total_models"]
     assert set(_MODELS) <= set(row["models"])
+
+
+def test_on_demand_catalog_preserves_raw_ids_and_reprobes_only_the_tapped_route(monkeypatch):
+    from hermes_cli.model_switch_providers import list_picker_providers
+    from hermes_cli import models
+    monkeypatch.setattr("agent.models_dev.fetch_models_dev", dict)
+    calls = []
+    label = "org/gpt-image-2"
+    def get_json(url, *, headers, **kwargs):
+        calls.append((url, headers))
+        if "after_id=" in url:
+            return {"data": [{"id": "org/model.final", "display_name": "Friendly"}]}
+        return {"data": [{"id": label}], "has_more": True, "last_id": label}
+
+    monkeypatch.setattr(models, "_get_json", get_json)
+    base = "http://127.0.0.1:29911"
+    routes = {
+        "route-a": {"base_url": base, "api_key": "a", "api_mode": "anthropic_messages"},
+        "route-b": {"base_url": base, "api_key": "b", "api_mode": "chat_completions"},
+    }
+    loaders = {}
+    list_picker_providers(user_providers=routes, catalog_loaders=loaders,
+                          non_blocking_catalogs=True, probe_custom_providers=False)
+    assert not [url for url, _ in calls if url.startswith(base)]
+    assert loaders["route-a"]() == [label, "org/model.final"]
+    label = "new/model-id"
+    assert loaders["route-a"]() == [label, "org/model.final"]
+    tapped = [(url,h) for url,h in calls if url.startswith(base)]
+    assert len(tapped) == 4
+    assert all(headers["x-api-key"] == "a" for _, headers in tapped)
+    assert tapped[0][0] == tapped[2][0] == base + "/models"
