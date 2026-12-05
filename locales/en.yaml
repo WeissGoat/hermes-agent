@@ -1325,6 +1325,7 @@ platform:
       switched: "Model switched!"
       invalid_page: "Invalid page."
       expired_model: "Picker expired — use /model again."
+      catalog_unavailable: "Live catalog unavailable. Showing the last known list. Open the provider again to retry."
       provider_not_found: "Provider not found."
       switch_anyway: "Switch anyway"
       confirm_selection: "Confirm model selection"

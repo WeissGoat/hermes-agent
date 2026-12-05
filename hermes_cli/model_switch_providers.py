@@ -12,6 +12,7 @@ import os
 import time
 import threading as _threading
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, List, Optional
 from agent.command_token_source import build_command_token_provider, materialize_probe_api_key
 from hermes_cli.providers import custom_provider_aliases, custom_provider_slug, get_label
@@ -91,7 +92,7 @@ class _NativePickerModelList(list[str]):
 def _fetch_picker_live_models(
     api_key: Any, api_url: str, native_catalog_provider: str, preserve_native_models: bool,
     headers: dict[str, str] | None = None, timeout: float = 5.0,
-    api_mode: str | None = None, *, cache: bool = True) -> list[str] | None:
+    api_mode: str | None = None, *, cache: bool = True, fresh: bool = False) -> list[str] | None:
     """Fetch picker models with native Ollama and cached generic discovery."""
     from hermes_cli.models import _get_ollama_native_headers, cached_fetch_api_models, fetch_api_models
     from hermes_cli.models_local import (
@@ -154,6 +155,10 @@ def _fetch_picker_live_models(
             return native_models
         # A failed native probe is not authoritative: retry the cached generic catalog.
         api_url = _normalize_openai_base_url(api_url)
+    if fresh:
+        from hermes_cli.models import probe_api_models
+        return probe_api_models(api_key, api_url, timeout=timeout, request_headers=resolved_headers,
+                                api_mode=api_mode, fresh=True)["models"]
     generic_models = (cached_fetch_api_models if cache else fetch_api_models)(
         api_key, api_url, timeout=timeout, headers=resolved_headers, api_mode=api_mode)
     return generic_models if generic_models or use_native else None
@@ -605,6 +610,16 @@ def _group_display_name(display_name: str) -> str:
     return grp_display or display_name
 
 
+def _load_picker_endpoint(slug, api_key, api_url, native_provider, headers, api_mode):
+    from providers import get_provider_profile
+    key = materialize_probe_api_key(api_key)
+    profile = get_provider_profile(slug)
+    load_native = getattr(profile, "fetch_picker_models", None)
+    if load_native:
+        return load_native(api_key=key, base_url=api_url, headers=headers)
+    return _fetch_picker_live_models(key, api_url, native_provider, False, headers, api_mode=api_mode, cache=False, fresh=True)
+
+
 def _discover_endpoint_models(
     api_key: Any, api_url: str, native_catalog_provider: str, has_explicit_models: bool, *,
     headers: dict | None, api_mode: str | None, probe_live: bool, discovery_allowed: bool,
@@ -721,6 +736,7 @@ class _PickerBuild:
     fast_custom_probe: bool | None = None
     # GUI read path: catalogs are read from cache only; stale/missing ones warm in the background.
     non_blocking_catalogs: bool = False
+    catalog_loaders: dict | None = None  # Telegram drill-down; never serialized into provider rows.
     results: list = field(default_factory=list)
     seen_slugs: set = field(default_factory=set)  # lowercase-normalized to catch case variants
     # Effective base URLs of every built-in row: section 4 hides ``custom_providers`` duplicates.
@@ -801,13 +817,16 @@ class _PickerBuild:
 
     def discover_endpoint(
         self, api_key: Any, api_url: str, native_provider: str, has_explicit_models: bool, *,
-        headers: dict | None, api_mode: str | None, discovery_allowed: bool, is_current: bool,
+        headers: dict | None, api_mode: str | None, discovery_allowed: bool, is_current: bool, slug: str,
     ) -> tuple[list | None, bool, bool]:
         """Probe policy shared by sections 3 and 4 (returns ``(models, native_empty, probed)``):
         with an api_key live /models is the source of truth (replaces the partial ``models:``
         subset); without one, an allowlist-shaped ``models:`` narrows a public endpoint and skips
         the probe. A dict-shaped ``models:`` is metadata, so still probe; pin with
         ``discover_models: false``."""
+        if self.catalog_loaders is not None and discovery_allowed and (api_key or not has_explicit_models):
+            self.catalog_loaders[slug] = partial(
+                _load_picker_endpoint, slug, api_key, api_url, native_provider, headers, api_mode)
         probe_live = (
             discovery_allowed and (bool(api_key) or not has_explicit_models)
             and self.can_probe_custom(row_is_current=is_current))
@@ -1034,7 +1053,7 @@ def _lap_user_provider_rows(b: _PickerBuild, user_providers: dict) -> None:
             grp["api_key"], api_url,
             ep_name if str(ep_name).strip().lower() in {"ollama", "custom:ollama"} else "custom",
             grp["has_explicit_models"], headers=grp["headers"] or None, api_mode=grp["api_mode"],
-            discovery_allowed=grp["discovery_allowed"], is_current=is_current)
+            discovery_allowed=grp["discovery_allowed"], is_current=is_current, slug=ep_name)
         if discovered is not None:
             models_list = discovered
 
@@ -1091,6 +1110,8 @@ def _lap_bare_custom_row(b: _PickerBuild, custom_providers: list | None) -> None
         from hermes_cli.config import load_config
         cfg_model = load_config().get("model")
         probe_key = custom_catalog_probe_api_key(cfg_model if isinstance(cfg_model, dict) else {}, api_url, minted=False)
+        if b.catalog_loaders is not None:
+            b.catalog_loaders["custom"] = partial(_load_picker_endpoint, "custom", probe_key, api_url, "custom", None, None)
         discovered, native_catalog_empty = _discover_endpoint_models(
             probe_key, api_url, "custom", False, headers=None, api_mode=None,
             probe_live=bool(b.refresh or (b.probe_current_custom_provider and is_current)),
@@ -1172,7 +1193,7 @@ def _lap_custom_provider_rows(b: _PickerBuild, custom_providers: list) -> None:
             "ollama" if "ollama" in {str(slug).strip().lower(), str(grp.get("name") or "").strip().lower()} else "custom",
             bool(grp.get("has_explicit_models")), headers=grp.get("extra_headers") or None,
             api_mode=grp.get("api_mode"), discovery_allowed=bool(api_url) and grp.get("discover_models", True),
-            is_current=is_current)
+            is_current=is_current, slug=slug)
         if discovered is not None:
             grp["models"] = discovered
             if probe_live:  # a successful live probe persists the catalog for no-probe surfaces
@@ -1235,7 +1256,7 @@ def list_authenticated_providers(
     max_models: int | None = None, current_model: str = "", refresh: bool = False,
     probe_custom_providers: bool = True, probe_current_custom_provider: bool = False,
     for_picker: bool = False, excluded_providers: list | None = None,
-    non_blocking_catalogs: bool = False, fast_custom_probe: bool | None = None) -> list[dict]:
+    non_blocking_catalogs: bool = False, fast_custom_probe: bool | None = None, catalog_loaders: dict | None = None) -> list[dict]:
     """Detect which providers have credentials and list their curated (not full models.dev) models.
 
     Returns dicts with ``slug`` (the --provider value), ``name``, ``is_current``,
@@ -1284,6 +1305,7 @@ def list_authenticated_providers(
         probe_custom_providers=probe_custom_providers, probe_current_custom_provider=probe_current_custom_provider,
         refresh=refresh, excluded={str(p).strip().lower() for p in (excluded_providers or []) if p},
         non_blocking_catalogs=non_blocking_catalogs, fast_custom_probe=fast_custom_probe,
+        catalog_loaders=catalog_loaders,
         curated=_build_curated_lists(current_provider, current_base_url, current_model,
                                      non_blocking=non_blocking_catalogs))
 
@@ -1391,7 +1413,7 @@ def list_picker_providers(
     custom_providers: list | None = None, max_models: int | None = None, current_model: str = "",
     include_moa: bool = False, excluded_providers: list | None = None,
     non_blocking_catalogs: bool = False, probe_custom_providers: bool = True,
-    probe_current_custom_provider: bool = False) -> list[dict]:
+    probe_current_custom_provider: bool = False, catalog_loaders: dict | None = None) -> list[dict]:
     """Interactive-picker variant of :func:`list_authenticated_providers`.
 
     OpenRouter's list is replaced with :func:`hermes_cli.models.fetch_openrouter_models` (curated
@@ -1406,7 +1428,8 @@ def list_picker_providers(
         user_providers=user_providers, custom_providers=custom_providers, max_models=max_models,
         current_model=current_model, for_picker=True, excluded_providers=excluded_providers,
         non_blocking_catalogs=non_blocking_catalogs, probe_custom_providers=probe_custom_providers,
-        probe_current_custom_provider=probe_current_custom_provider)
+        probe_current_custom_provider=probe_current_custom_provider,
+        **({"catalog_loaders": catalog_loaders} if catalog_loaders is not None else {}))
     providers = _with_local_runtime_row(providers, current_provider, current_base_url, current_model,
                                         max_models=max_models, excluded_providers=excluded_providers)
     if include_moa:
@@ -1428,6 +1451,11 @@ def list_picker_providers(
             filtered.append(p)
     from hermes_cli.models_validate import drop_unofferable_model_ids
 
+    if catalog_loaders is not None:
+        from hermes_cli.models import provider_model_ids
+        for row in filtered:
+            if row.get("source") in {"built-in", "hermes", "canonical"} and not row.get("is_user_defined"):
+                catalog_loaders.setdefault(row["slug"], partial(provider_model_ids, row["slug"], force_refresh=True))
     drop_unofferable_model_ids(filtered)
     _attach_window_model_notes(filtered)
     return filtered

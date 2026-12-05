@@ -466,14 +466,38 @@ class GatewayModelCommandsMixin:
                 persist_global=ctx.persist_global and global_error is None)
         return reply + ("\n" + t("gateway.model.local_next_turn") if live is not None else "")
 
-    async def _send_model_picker(self, event: MessageEvent, source, adapter, session_key: str, listing_kwargs: dict, on_model_selected) -> bool:
+    async def _send_model_picker(self, event: MessageEvent, source, adapter, session_key: str, listing_kwargs: dict, on_model_selected, profile_home=None) -> bool:
         """Send the interactive /model picker; False when nothing was sent (text fallback). *source*
         is session-key-normalized so the picker's thread metadata lands where the next turn reads."""
         from hermes_cli.model_switch_providers import list_picker_providers
         # Uncapped: each adapter bounds its own rendering (Telegram pages, Discord 75, Slack 100) and
         # shows "N more" past it; a shared cap below those hid every model past #50 (#129260).
-        try:  # off-loop: listing still reads config/disk cache synchronously (#41289)
-            providers = await asyncio.to_thread(list_picker_providers, include_moa=True, **listing_kwargs)
+        def in_profile(fn, *args, **kwargs):
+            if profile_home is None:
+                return fn(*args, **kwargs)
+            from gateway.run import _profile_runtime_scope
+            with _profile_runtime_scope(profile_home):
+                return fn(*args, **kwargs)
+
+        picker_args = {}
+        if getattr(type(adapter), "live_model_picker", False) is True:
+            loaders = {}
+            listing_kwargs = dict(listing_kwargs, probe_current_custom_provider=False, catalog_loaders=loaders)
+
+            def load_models(provider):
+                from hermes_cli.models_validate import offered_model_ids
+                load = loaders.get(provider["slug"])
+                if load is None:
+                    return provider["models"]
+                ids = load()
+                if ids is None:
+                    raise ValueError("Provider catalog unavailable")
+                return offered_model_ids(ids, provider["slug"], provider.get("api_url"))
+
+            picker_args["load_provider_models"] = lambda row: in_profile(load_models, row)
+
+        try:
+            providers = await asyncio.to_thread(in_profile, list_picker_providers, include_moa=True, **listing_kwargs)
         except Exception:
             providers = []
         if not providers:
@@ -484,7 +508,7 @@ class GatewayModelCommandsMixin:
             chat_id=source.chat_id, providers=providers,
             current_model=listing_kwargs["current_model"],
             current_provider=listing_kwargs["current_provider"], session_key=session_key,
-            on_model_selected=on_model_selected,
+            on_model_selected=on_model_selected, **picker_args,
             metadata=self._thread_metadata_for_source(source, self._reply_anchor_for_event(event)),
         )
         return bool(result.success)
@@ -550,7 +574,7 @@ class GatewayModelCommandsMixin:
                 with _profile_runtime_scope(profile_home):
                     return await _picker_switch(model_id, provider_slug)
 
-            if await self._send_model_picker(event, ctx.source, adapter, ctx.session_key, listing_kwargs, _on_model_selected):
+            if await self._send_model_picker(event, ctx.source, adapter, ctx.session_key, listing_kwargs, _on_model_selected, profile_home):
                 return None  # Picker sent — adapter handles the response
 
         lines = [t("gateway.model.current_label", model=ctx.current_model or t("gateway.shared.unknown_value"),

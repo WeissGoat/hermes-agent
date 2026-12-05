@@ -33,3 +33,7 @@ COPY --chmod=0644 hermes_cli/cli_chat_turn_mixin.py hermes_cli/cli_single_query.
 RUN printf '#!/bin/sh\nexec /opt/cloud-tools/bin/python "$@"\n' >/usr/local/bin/cloud-python && chmod 0755 /usr/local/bin/cloud-python && ln -sf cloud-python /usr/local/bin/python3.11
 COPY --chmod=0644 tools/send_message_tool.py /opt/hermes/tools/
 COPY --chmod=0644 docker/cloud/compose-entrypoint.py /opt/hermes/docker/cloud/
+COPY --chmod=0644 gateway/slash_commands_model.py /opt/hermes/gateway/
+COPY --chmod=0644 hermes_cli/model_switch_providers.py hermes_cli/models.py /opt/hermes/hermes_cli/
+COPY --chmod=0644 plugins/platforms/telegram/adapter.py /opt/hermes/plugins/platforms/telegram/
+COPY --chmod=0644 locales/en.yaml locales/zh.yaml locales/zh-hant.yaml /opt/hermes/locales/

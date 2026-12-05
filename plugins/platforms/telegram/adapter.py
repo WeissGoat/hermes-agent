@@ -217,7 +217,6 @@ from plugins.platforms.telegram.telegram_split import (
 from plugins.platforms.telegram.telegram_typing_gate import claim_ai_action, typing_may_fire
 from plugins.platforms.telegram.telegram_voice_mention import admit_media, cache_inbound_voice
 from plugins.platforms.telegram.telegram_group_observe import apply_group_observe_attribution, observed_media_note, shared_sender_suffix
-from plugins.platforms.telegram.telegram_picker_labels import model_button_labels
 from plugins.platforms.telegram.telegram_topic_routing import TelegramTopicRoutingMixin
 from plugins.platforms.telegram.telegram_vault_code import TelegramVaultCodeMixin
 from utils import env_float, env_int
@@ -3909,9 +3908,11 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                 return slug
         return get_label
 
+    live_model_picker = True
+
     async def send_model_picker(
         self, chat_id: str, providers: list, current_model: str, current_provider: str, session_key: str,
-        on_model_selected, metadata: Optional[dict[str, Any]] = None) -> SendResult:
+        on_model_selected, metadata: Optional[dict[str, Any]] = None, *, load_provider_models=None) -> SendResult:
         """Send an inline-keyboard model picker: provider → model drill-down, edited in place."""
         def build():
             keyboard, provider_page_info = self._build_provider_keyboard(providers, 0)
@@ -3922,7 +3923,8 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
             def _remember(msg):
                 self._model_picker_state[str(chat_id)] = {
                     "msg_id": msg.message_id, "providers": providers, "session_key": session_key, "on_model_selected": on_model_selected,
-                    "current_model": current_model, "current_provider": current_provider, "provider_page": 0}
+                    "current_model": current_model, "current_provider": current_provider, "provider_page": 0,
+                    "load_provider_models": load_provider_models}
             return text, keyboard, _remember
         return await self._send_prompt(
             "send_model_picker", chat_id, metadata, build, thread_id=metadata.get("thread_id") if metadata else None,
@@ -4046,24 +4048,23 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         return self._paged_keyboard(page_buttons, page_meta, "mpv", [InlineKeyboardButton(t("platform.telegram.picker.cancel"), callback_data="mx")])
 
     def _build_model_keyboard(self, models: list, page: int, provider: Optional[dict] = None) -> tuple:
-        """Build paginated model buttons. Returns (keyboard, page_info_text). Window plans: each button
-        carries the plan word (``model-b · Large``) from the provider row; other accounts are unchanged."""
-        from hermes_cli.model_picker_usage import picker_row_suffix
+        """Show the wire ID verbatim; short callback indices address the displayed snapshot."""
         page_models, page_meta = self._format_choice_page(models, page, self._MODEL_PAGE_SIZE)
-        labels = model_button_labels([str(m) for m in models], lambda m: picker_row_suffix(provider, m))
-        buttons = [InlineKeyboardButton(labels[page_meta["start"] + i], callback_data=f"mm:{page_meta['start'] + i}") for i in range(len(page_models))]
+        buttons = [InlineKeyboardButton(str(model), callback_data=f"mm:{i}")
+                   for i, model in enumerate(page_models, start=page_meta["start"])]
         return self._paged_keyboard(buttons, page_meta, "mg", self._picker_back_cancel_row(), columns=1)
 
-    async def _picker_edit(self, query, text_md: str, keyboard, *, toast: Optional[str] = None) -> None:
+    async def _picker_edit(self, query, text_md: str, keyboard, *, toast: Optional[str] = None, answered: bool = False) -> None:
         """Ack first, then re-render in place (MarkdownV2): a refused edit must not leave the tap spinning."""
         from telegram.error import TelegramError
-        await answer_callback(query, toast)
+        if not answered:
+            await answer_callback(query, toast)
         try:
             await query.edit_message_text(text=self.format_message(text_md), parse_mode=ParseMode.MARKDOWN_V2, reply_markup=keyboard)
         except TelegramError as exc:
             logger.warning("[%s] model picker re-render failed: %s", self.name, _redact_telegram_error_text(exc))
 
-    async def _picker_show_models(self, query, state: dict, page: int) -> None:
+    async def _picker_show_models(self, query, state: dict, page: int, *, answered=False, notice="") -> None:
         """Render the model page for the provider currently selected in ``state``."""
         models = state.get("model_list", [])
         state["model_page"] = page
@@ -4080,8 +4081,8 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
             query,
             f"⚙ *{t('platform.telegram.picker.title')}*\n\n"
             f"{t('platform.telegram.picker.provider_label', provider=f'*{pname}*')}{page_info}{plan_line}\n"
-            f"{t('platform.telegram.picker.select_model')}{extra}",
-            keyboard)
+            f"{t('platform.telegram.picker.select_model')}{extra}{notice}",
+            keyboard, answered=answered)
 
     @staticmethod
     def _provider_list_text(current_model: str, provider_label: str, page_info: str) -> str:
@@ -4144,16 +4145,32 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
             await answer_or_note(self, query, _toast("platform.telegram.picker.expired_model"))
             return
         get_label = self._provider_get_label()
+        request = object()
+        state["latest_tap"] = request
         if data.startswith("mp:"):  # provider selected: show model buttons (page 0)
             provider_slug = data[3:]
             provider = next((p for p in state["providers"] if p["slug"] == provider_slug), None)
             if not provider:
                 await answer_callback(query, _toast("platform.telegram.picker.provider_not_found"))
                 return
+            load = state.get("load_provider_models")
+            notice = ""
+            if load:
+                await answer_callback(query)
+                try:
+                    models = await asyncio.to_thread(load, provider)
+                except Exception as exc:
+                    logger.info("Unable to refresh picker catalog %s (%s)", provider_slug, type(exc).__name__)
+                    models = None
+                    notice = "\n" + t("platform.telegram.picker.catalog_unavailable")
+                if self._model_picker_state.get(chat_id) is not state or state["latest_tap"] is not request:
+                    return
+                if models is not None:
+                    provider.update(models=models, total_models=len(models))
             state["selected_provider"] = provider_slug
             state["selected_provider_name"] = provider.get("name", provider_slug)
             state["model_list"] = provider.get("models", [])
-            await self._picker_show_models(query, state, 0)
+            await self._picker_show_models(query, state, 0, answered=bool(load), notice=notice)
         elif data.startswith("mg:"):  # model page navigation
             page = await self._parse_page(query, data[3:])
             if page is not None:

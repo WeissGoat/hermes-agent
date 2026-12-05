@@ -2298,7 +2298,7 @@ def _probe_result(
 
 def probe_api_models(
     api_key: Optional[str], base_url: Optional[str], timeout: float = 5.0,
-    api_mode: Optional[str] = None, request_headers: Optional[dict[str, str]] = None,
+    api_mode: Optional[str] = None, request_headers: Optional[dict[str, str]] = None, *, fresh: bool = False,
 ) -> dict[str, Any]:
     """Probe a ``/models`` endpoint with light URL heuristics (``base`` then ``base±/v1``).
     ``anthropic_messages`` mode sends ``x-api-key`` + ``anthropic-version`` instead of a bearer; the
@@ -2320,7 +2320,7 @@ def probe_api_models(
 
     tried: list[str] = []
     _neg_key = _probe_neg_key(normalized)
-    if _neg_key is not None:
+    if _neg_key is not None and not fresh:
         _neg_seen = _probe_neg_cache.get(_neg_key)
         if _neg_seen is not None and (time.monotonic() - _neg_seen) < _PROBE_NEG_TTL:
             return _probe_result(
@@ -2362,10 +2362,22 @@ def probe_api_models(
         from hermes_cli.chat_catalog import note_catalog_item
 
         probed = []
-        for item in data.get("data", []):
-            if isinstance(item, dict) and note_catalog_item(item):
-                continue
-            probed.append(item.get("id", ""))
+        seen_cursors = set()
+        while True:
+            items = data.get("data", [])
+            for item in items:
+                if isinstance(item, dict) and note_catalog_item(item):
+                    continue
+                probed.append(item.get("id", ""))
+            if not fresh or not data.get("has_more"):
+                break
+            cursor = data.get("last_id") or (items[-1].get("id") if items else None)
+            if not cursor or cursor in seen_cursors:
+                raise ValueError("Invalid model catalog cursor")
+            seen_cursors.add(cursor)
+            param = "after_id" if api_mode == "anthropic_messages" else "after"
+            page_url = url + "?" + urllib.parse.urlencode({param: cursor})
+            data = _get_json(page_url, timeout=timeout, headers=headers, **_open_kwargs)
         return _probe_result(
             probed, url, candidate_base.rstrip("/"),
             alternate_base if alternate_base != candidate_base else normalized, is_fallback)

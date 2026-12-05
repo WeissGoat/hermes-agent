@@ -1270,6 +1270,7 @@ platform:
       switched: "模型已切換！"
       invalid_page: "頁數無效。"
       expired_model: "選擇器已逾期 — 請再次使用 /model。"
+      catalog_unavailable: "暫時無法取得即時目錄，目前顯示既有清單。重新點選提供方可再試一次。"
       provider_not_found: "找不到提供方。"
       switch_anyway: "仍要切換"
       confirm_selection: "確認模型選擇"

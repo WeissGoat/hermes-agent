@@ -8,15 +8,30 @@ import httpx
 from .api_key import GeminiProfile
 
 
+def _read_catalog(base_url, api_key, timeout, headers=None):
+    request_headers = {"x-goog-api-key": api_key} if api_key else {}
+    request_headers.update(headers or {})
+    rows = {}
+    seen_tokens = set()
+    params = {}
+    with httpx.Client(timeout=timeout, headers=request_headers) as client:
+        while True:
+            response = client.get(base_url.rstrip("/") + "/models", params=params)
+            response.raise_for_status()
+            page = response.json()
+            rows.update((row["name"].removeprefix("models/"), row) for row in page["models"])
+            token = page.get("nextPageToken")
+            if not token:
+                return rows
+            if token in seen_tokens:
+                raise ValueError("Repeated Gemini catalog page")
+            seen_tokens.add(token)
+            params = {"pageToken": token}
+
+
 @lru_cache(maxsize=16)
 def _catalog(base_url, api_key, timeout, time_bucket):
-    response = httpx.get(
-        base_url.rstrip("/") + "/models",
-        headers={"x-goog-api-key": api_key} if api_key else {},
-        timeout=timeout,
-    )
-    response.raise_for_status()
-    return {row["name"].removeprefix("models/"): row for row in response.json()["models"]}
+    return _read_catalog(base_url, api_key, timeout)
 
 
 class GeminiRelayProfile(GeminiProfile):
@@ -34,6 +49,10 @@ class GeminiRelayProfile(GeminiProfile):
             return list(_catalog(base_url, api_key, timeout, int(monotonic() // 300)))
         except (httpx.HTTPError, KeyError, ValueError, TypeError):
             return None
+
+    def fetch_picker_models(self, *, api_key, base_url, headers=None):
+        """A provider tap requests a fresh Gemini catalog, independent of the modality cache."""
+        return list(_read_catalog(base_url, api_key, 5.0, headers))
 
     def catalog_vision_support(self, model, base_url, api_key):
         rows = _catalog(base_url, api_key, 3.0, int(monotonic() // 300))

@@ -157,7 +157,7 @@ async def test_tapping_a_provider_shows_distinguishable_model_buttons(plain_keyb
     model_rows = [row for row in edit["reply_markup"].inline_keyboard if row[0].callback_data.startswith("mm:")]
     labels = [row[0].text for row in model_rows]
     assert all(len(row) == 1 for row in model_rows)
-    assert labels == [m.removeprefix("global.anthropic.") for m in _BEDROCK_IDS]
+    assert labels == _BEDROCK_IDS
     assert [adapter._model_picker_state["12345"]["model_list"][int(r[0].callback_data[3:])] for r in model_rows] == _BEDROCK_IDS
     # The "N more available" note renders italic, not as literal underscores.
     assert "\n_46 more available" in edit["text"]
@@ -179,20 +179,12 @@ async def _model_labels_for(provider: dict) -> list[str]:
 
 
 @pytest.mark.asyncio
-async def test_model_buttons_still_over_budget_keep_head_and_tail_with_plan_word(plain_keyboards):
-    """Ids still too long after the shared namespace goes lose their MIDDLE, so the family head and the
-    distinguishing tail stay visible next to the ``Large`` plan word; a short catalog keeps full names."""
-    from plugins.platforms.telegram.telegram_picker_labels import MODEL_LABEL_BUDGET
-
+async def test_model_buttons_keep_the_full_id_even_with_plan_metadata(plain_keyboards):
     ns = "ri.language-model-service..language-model."
     ids = [ns + "claude-4-5-sonnet-extended-thinking-20250929", ns + "claude-4-5-opus-extended-thinking-20251101"]
     labels = await _model_labels_for({"slug": "palantir", "name": "P", "models": ids, "total_models": 2,
                                       "model_labels": {ids[0]: "Large"}})
-    assert len(labels) == 2 and len(set(labels)) == 2
-    assert all(len(lbl) <= MODEL_LABEL_BUDGET for lbl in labels)
-    assert labels[0].startswith("claude-4-5-s") and labels[0].endswith("-20250929 · Large")
-    assert labels[1].startswith("claude-4-5-o") and labels[1].endswith("-20251101")
-    assert "…" in labels[0] and ns not in labels[0]
+    assert labels == ids
 
     short = await _model_labels_for({"slug": "openai", "name": "O", "models": ["gpt-5.1", "gpt-5.2"], "total_models": 2})
     assert short == ["gpt-5.1", "gpt-5.2"]
@@ -258,19 +250,13 @@ async def test_group_model_picker_switch_follows_callback_allowlist(monkeypatch,
 
 
 @pytest.mark.asyncio
-async def test_long_model_ids_differing_mid_name_render_distinct_labels(plain_keyboards):
-    """Head/tail shortening dropped the middle, so ids that differ only there (``3-1`` vs ``3-2``,
-    or a variant word) rendered identical buttons that select different models."""
-    from plugins.platforms.telegram.telegram_picker_labels import MODEL_LABEL_BUDGET
-
+async def test_long_model_ids_differing_mid_name_render_verbatim(plain_keyboards):
     tail = "-70b-instruct-awq-quantized-production-20261101"
     ids = [f"custom-llama-3-{v}{tail}" for v in (1, 2)] + [f"custom-llama-3-1-70b-{w}-awq-quantized-production-20261101"
                                                           for w in ("chat-distilled-reasoning", "chat-distilled-reasoner")]
     labels = await _model_labels_for({"slug": "custom", "name": "C", "models": ids, "total_models": 4,
                                       "model_labels": {ids[0]: "Large"}})
-    assert len(set(labels)) == len(ids), labels
-    assert all(len(lbl) <= MODEL_LABEL_BUDGET for lbl in labels), labels
-    assert "3-1" in labels[0] and "3-2" in labels[1] and labels[0].endswith(" · Large")
+    assert labels == ids
 
 
 @pytest.mark.asyncio
@@ -282,7 +268,7 @@ async def test_model_ids_differing_only_in_their_org_keep_it_in_the_labels(plain
         labels = await _model_labels_for({"slug": "openrouter", "name": "O", "models": ids, "total_models": 3,
                                           "model_labels": model_labels})
         assert labels[0].startswith("meta-llama/") and labels[1].startswith("nousresearch/"), labels
-        assert labels[2] == "gpt-5"
+        assert labels == ids
 
 
 @pytest.mark.asyncio
@@ -292,3 +278,38 @@ async def test_long_look_alike_ids_never_share_a_label(plain_keyboards):
     ids = [f"{x}{v}{x}-{t}" for t in ("one", "two") for v in (1, 2)]
     labels = await _model_labels_for({"slug": "custom", "name": "C", "models": ids, "total_models": 4})
     assert len(set(labels)) == len(ids), labels
+
+
+@pytest.mark.asyncio
+async def test_catalog_is_fetched_on_each_provider_tap_and_selection_uses_the_snapshot(plain_keyboards):
+    adapter = _make_adapter()
+    switch = AsyncMock(return_value="ok")
+    from unittest.mock import Mock
+    ids = [f"org/model-{i}" for i in range(25)]
+    loader = Mock(side_effect=[ids, ["another-org/next"], OSError("unavailable"), []])
+    state = {"providers": _picker_providers("one", "two"), "on_model_selected": switch,
+             "current_provider": "one", "current_model": "m", "load_provider_models": loader}
+    adapter._model_picker_state["12345"] = state
+    query = AsyncMock()
+    async def tap(data):
+        await adapter._handle_model_picker_callback(query, data, "12345")
+    await tap("mp:two")
+    await tap("mg:1")
+    buttons = _keyboard_buttons(query.edit_message_text.call_args.kwargs["reply_markup"])
+    page = [b for b in buttons if b.callback_data.startswith("mm:")]
+    assert page and all(ids[int(b.callback_data[3:])] == b.text for b in page)
+    assert loader.call_count == 1
+    await tap("mb")
+    await tap("mp:two")
+    assert state["model_list"] == ["another-org/next"]
+    await tap("mp:two")
+    assert state["model_list"] == ["another-org/next"]
+    assert "catalog unavailable" in query.edit_message_text.call_args.kwargs["text"].lower()
+    await tap("mp:one")
+    assert state["model_list"] == []
+    assert [c.args[0]["slug"] for c in loader.call_args_list] == ["two", "two", "two", "one"]
+    loader.side_effect = None
+    loader.return_value = ids
+    await tap("mp:two")
+    await tap(page[0].callback_data)
+    switch.assert_awaited_once_with("12345", page[0].text, "two")
