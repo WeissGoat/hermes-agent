@@ -15,6 +15,32 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+
+@pytest.mark.parametrize(("provider_key", "mode", "async_mode", "expected_type"), [
+    ("cpa-gemini", "chat_completions", False, "GeminiNativeClient"),
+    ("cpa-gemini", "chat_completions", True, "AsyncGeminiNativeClient"),
+    ("cpa-chat", "chat_completions", False, "OpenAI"),
+    ("cpa-anthropic", "anthropic_messages", False, "AnthropicAuxiliaryClient"),
+    ("cpa", "codex_responses", False, "CodexAuxiliaryClient"),
+])
+def test_aux_uses_session_model_and_named_provider_wire(provider_key, mode, async_mode, expected_type):
+    from agent.auxiliary_client import resolve_provider_client
+
+    model = "gemini-4-hydrogen-xhigh"
+    base = "https://relay.invalid/v1beta" if provider_key == "cpa-gemini" else "https://relay.invalid"
+    entry = {"provider_key": provider_key, "base_url": base, "api_mode": mode,
+             "api_key": "test", "model": "provider-default", "extra_headers": {"X-Test": "session"}}
+    runtime = {"provider": f"custom:{provider_key}", "model": model, "api_mode": mode, "base_url": base}
+    with patch("hermes_cli.runtime_provider._get_named_custom_provider", return_value=entry):
+        client, selected = resolve_provider_client("auto", main_runtime=runtime, task="title_generation",
+                                                   async_mode=async_mode)
+    assert selected == model
+    assert type(client).__name__ == expected_type
+    if expected_type == "GeminiNativeClient":
+        assert client.base_url == base
+        assert client._headers()["X-Test"] == "session"
 # ── Text aux tasks — _resolve_auto_route ──────────────────────────────────────────
 
 class TestResolveAutoMainFirst:

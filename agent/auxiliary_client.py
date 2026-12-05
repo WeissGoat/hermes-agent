@@ -5023,6 +5023,17 @@ def _resolve_named_custom_branch(req: _ResolveRequest) -> Optional[_ResolveResul
         return _route_client(
             req, AnthropicAuxiliaryClient(real_client, final_model, custom_key, custom_base,
                                           is_oauth=anthropic_route_is_oauth(custom_base, custom_key)), final_model)
+    # A named profile can expose the chat.completions Python interface while
+    # owning a different HTTP protocol. Keep its original URL for that client.
+    route_key = custom_entry.get("provider_key")
+    if route_key and entry_api_mode in ("", "chat_completions"):
+        native_client = _api_key_profile_supplied_client(
+            f"custom:{route_key}", auxiliary_chain=True,
+            api_key=custom_key, base_url=custom_base,
+            default_headers={**(_apply_user_default_headers(None) or {}), **(entry_headers or {})},
+        )
+        if native_client is not None:
+            return _route_client(req, native_client, final_model)
     client = _named_custom_openai_wire_client(custom_base, custom_key, entry_headers)
     # codex_responses, or auto-detect via _wrap_transport (which reads the task-level api_mode).
     if entry_api_mode == "codex_responses":

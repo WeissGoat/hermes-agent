@@ -37,3 +37,4 @@ COPY --chmod=0644 gateway/slash_commands_model.py /opt/hermes/gateway/
 COPY --chmod=0644 hermes_cli/model_switch_providers.py hermes_cli/models.py /opt/hermes/hermes_cli/
 COPY --chmod=0644 plugins/platforms/telegram/adapter.py /opt/hermes/plugins/platforms/telegram/
 COPY --chmod=0644 locales/en.yaml locales/zh.yaml locales/zh-hant.yaml /opt/hermes/locales/
+COPY --chmod=0644 agent/auxiliary_client.py /opt/hermes/agent/
