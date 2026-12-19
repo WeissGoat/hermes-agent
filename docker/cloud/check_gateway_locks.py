@@ -14,7 +14,7 @@ dashboard = subprocess.check_output(
 from gateway.host_rendezvous import ensure_host_state_dir
 print(ensure_host_state_dir())
 """],
-    env=dashboard_env, text=True,
+    env=dashboard_env, text=True, timeout=30,
 )
 dashboard_dir = Path(dashboard.strip())
 owner = dashboard_dir.stat().st_uid
@@ -35,5 +35,5 @@ owner = host_gateway_serving("default")
 assert owner and owner.source == "host_record" and owner.pid == os.getppid()
 assert hr.claim_host_lock(hr.ROLE_GATEWAY)[0] == hr.HostLockOutcome.HELD_BY_OTHER
 """],
-    env=dict(dashboard_env, HOME="/root"), check=True,
+    env=dict(dashboard_env, HOME="/root"), check=True, timeout=30,
 )
