@@ -59,7 +59,25 @@ agent:
 
 `cloud-zh` 以镜像所固定的官方版本为翻译来源。身份介绍沿用中性称呼，各项操作要求、工具名、文档地址、注入位置与触发条件跟随该版本。比如 v0.23.5 的记忆说明优先把任务专属知识存进技能，两个记忆目标共用容量和写入原则。只有直接提供 `session_search` 的会话才有专门的历史搜索说明。旧候选额外添加的 `history.deferred` 已撤销。旧自定义模板中的 `{self_help}` 和 `{profile_note}` 仍可读取，现展开为空。
 
-云端镜像 CI 会直接读取固定的官方基础镜像，核对身份与帮助、记忆、历史搜索及技能的英文输出。上游这些段落变化时，检查会列出需要重新对照的组名。该检查只在构建验证时运行。
+### 合并上游后检查中文提示词
+
+启用 `cloud-zh` 时，只有当前英文原文命中该段已审核的 SHA-256 指纹，才会应用预设译文。原文有变化或出现未审核的键时，该段使用当前英文，日志按键限频提示。其他已审核的段落照常使用中文。原文为空或已删除时不会补回旧内容。路径、工作区、探测结果、委派上下文等动态值在核对模板后才填入。显式 `overrides` 仍优先，维护者自定义的文字需要自行复核。
+
+GitHub Actions 的 Cloud image smoke 和手工构建都会在日志打印 `cloud-zh` 报告，镜像内保留一份 `/opt/hermes/docker/cloud/prompt-review.txt`。报告包括三部分。
+
+- `merged sources` 和 `pinned image` 分别对比合并后的源码和 Dockerfile 固定的官方基础镜像。按文件、常量或函数列出新增、删除和变化。扫描范围见 [prompt_inventory.py](prompt_inventory.py) 的 `MODULES` 和 `SKIP`。对尚未接入翻译的新增文案，这是提醒人工检查的线索，可能包含无关代码中的文字。全新的提示词来源需要加入扫描范围。
+- `slots` 使用临时配置实际调用构建后镜像的渲染逻辑，按配置键列出变化、未翻译、消失或未覆盖的段落。记忆、技能和编程提示有多种工具组合。每种原文分别审核。动态输入使用固定样例。
+- 原有 CI 另用未覆盖的官方镜像检查身份与帮助、记忆、历史搜索及技能四组英文输出。这四组有变化时该检查仍会失败，提醒维护者复核 [check_prompt_sources.py](check_prompt_sources.py)。
+
+在具备 Hermes 依赖的仓库根目录可以运行以下命令。`--official` 指向同一版本的纯官方源码目录。省略它只检查本地合并结果。`--strict` 在有待复核项时返回非零。
+
+```sh
+python docker/cloud/prompt_inventory.py --official /path/to/upstream --strict
+python docker/cloud/review_translations.py --strict
+python docker/cloud/review_translations.py --show task.parallel
+```
+
+升级时同时合并官方代码并更新基础镜像版本及摘要。单改镜像标签会让 fork 的 COPY 继续覆盖部分上游模块。对照 `--show` 的原文修订译文后，只更新 [cloud_prompt_zh.py](../../agent/cloud_prompt_zh.py) 中该键的 `REVIEWED` 指纹，删除已失效的版本。新增段落按需接入渲染入口并补充样例。确认源码差异后，用 `python docker/cloud/prompt_inventory.py --official /path/to/upstream --candidate` 输出候选清单，逐项核对再更新 `prompt_sources.json`。构建和运行不会自动批准新文案。
 
 全部中文模板与占位符见 [agent/cloud_prompt_zh.py](../../agent/cloud_prompt_zh.py)。更换上游版本时，可对照同一请求在官方镜像、无配置候选和已启用预设候选中的出站系统段。
 

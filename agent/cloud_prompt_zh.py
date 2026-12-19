@@ -228,3 +228,66 @@ WORDING = {
 
 def coding_todo(has_todo):
     return "用 `todo_list` 记录多步骤任务。" if has_todo else ""
+
+
+# Reviewed English sources. Use docker/cloud/review_translations.py after reviewing each change.
+REVIEWED = {
+    "cli.hint": ("23e83823252329d4f4673cb161bc16f4125a762d1eed1d9b3f1b2dc3e1b5f9e4",),
+    "coding.brief": (
+        "7654ad6d0adad49bf43007fd7fa263f8c9982ad6bea3598c7e66eb4aa3307425",
+        "bb0cb10faba05570bb54ca04377d6abce89fa622961dfb8d701595e3d5a1533c",
+    ),
+    "coding.edit_patch": ("1b8427582c5898481c34563d6e019fe87574670943ad58dbcbb40380ddece7ac",),
+    "coding.edit_replace": ("0e00469b1d10b78570906b8360ef9d602a9f6fcaadd86db74284ccd3d071e20f",),
+    "coding.operator": ("3804b3115dda20c10cc6e02bfc1592b87f74040123794a9985b7c72aa5b1c84e",),
+    "coding.workspace_heading": ("e87a6acd575f12dcddd39bfc27ade92f88caa6ed5fee229fc673ccbfdb0ef4b0",),
+    "delegate.brief": ("e94246d37c32dfc92faa248efd31d1f372149e0b08294de91c9e3aff814dfdb2",),
+    "delegate.completion": ("2e9dfe3ecaaa1264a101d7c2d7b0f09fc4dfaebcfac6b36e32e13986bf5996c8",),
+    "delegate.context": ("841245641c3f367d477278e614ec6a7ea5f41a977a8fea48b2b201d4b5e213fe",),
+    "delegate.depth": ("c28e2099d69af9cb02fa6b600f05dc70edb7be16e00a428ac1acb89440d47b90",),
+    "delegate.leaves": ("9147fbfdeaa9ba09ccab8cf5e1c019ce8701c1aad1f9d7a855e296475289bc0a",),
+    "delegate.nesting": ("283189a0a075ad003381858f82732c45b6f382f9fee898ad3a99df98f240bf4e",),
+    "delegate.orchestrator": ("57fdd5fff34b0b1b2957c1e2afd6665eee444229a8b839391527542a5a54edee",),
+    "delegate.role": ("a4c75295e9fe05c43d0d9913e3d7e19fe7daa2b727a79be611d3d7f4dd9437a5",),
+    "delegate.workspace": ("73957ef815bfc0cbe787aa40df86cc9fa843b8d2bb471b4797a4627d2c5f1d7f",),
+    "desktop.hint": ("efde4877988899d13a56e4cd46c446937d6e0bbbac0e5124225e414130ac4843",),
+    "help.docs_only": ("a3cdbd186dac131e8580ec5cc5b8463e7346213cb8a83e9379bf2dc64914b0bb",),
+    "help.with_skill": ("d73c1157c538e496c1de7e043555d08d589209c830bc9ea267921bd32df55ffe",),
+    "history.direct": ("04559d0edd7bc9d77d525665844aaa9641608be2aeea50a806bd584d4f7e890b",),
+    "identity.default": ("36c1f5a2e92cd1d018311eaf4c8f1e8886672eae78212e033c681d0e3d5d506f",),
+    "memory.notes": (
+        "04e20bc93719cdc958e5259b07c018617f0092f23ebdc01973235dac470ad37c",
+        "6fe31fac0a7f66829cf1278073ad6c58bf927807b5911329fcb46b9c822d5552",
+    ),
+    "memory.profile_only": (
+        "2fa65f9ece6b3e71bf43aba128818f1fb699e579710fd1e7565be8292ca14122",
+        "5f1ba8f64da363e5baaa228756cdbc9e2e7b931a45ecbe4e2d76a405eabec50f",
+    ),
+    "project.intro": ("adb08d1139188aa8cde1090136e18c0fe6d4290323d058252d7c11db1cddfb5d",),
+    "runtime.boundary": ("3fb31dfd3d7cef56b6a682bb04a49efc92768c8118a32b8b19b020bdfcb95d84",),
+    "runtime.profile_default": ("9bfb483213c59e107a54ac0bad62d623bc0898b653a81de4c7490590d5c11ab8",),
+    "runtime.profile_named": ("bd618e36d1ffd76f2161d2c29d6ba77d05cba84058fdad38a12585304f528f87",),
+    "runtime.remote_probed": ("c16dcc936034d6580b4659c7a08d74cb8fb1d81f6992f389a92f29c6e0936e52",),
+    "runtime.remote_unprobed": ("8331daba8cfc74f809cdbe38b3f080150b98729cdc25d863f6483a86763ef579",),
+    "runtime.scratch": ("b5e3c77744be29ee6751ab6021f3173ec1e20d8b4a06eefd8de7fb3f5fbef9c6",),
+    "runtime.toolchain": ("342bccb78108dce4fe0f265922aff9ffa20ae57e2caa205751baefaf0bca4aa8",),
+    "skills.after_index": ("7bd18c8543ecda0abe897bb436735809821756dff7d904da9b745158cc0f4bd7",),
+    "skills.compact": ("1478092fb38e50c9646c2f5d072f2dcdb1b46fba9b81836f7f43ac7a6f8f0f6b",),
+    "skills.duplicate": ("7e683257a24bb1371c17321150d28a526c8d0dc370fe1edb098f291bccc34c89",),
+    "skills.interactive": (
+        "29aefc19b5044b451b7db8f47d0196845e2bcd7e3b9dbdef33da0bc1014d4d51",
+        "53a51e72e1a550d3786f0b90acbabf78aa2fa2a3d4e89be1867798a4125ef322",
+    ),
+    "skills.maintenance": ("2fb1bf4ad19dc84776640f565d34d861e35c14d752e2a3737b2bc2b2d1ea25ba",),
+    "skills.oneshot": ("79f6b79c47d5f65eca34077eebfdd29d953f576035dd4f1a26a4a2655f7fdbfe",),
+    "steering.update": ("7af6922616db050fd7a240cc80aebee4cefc4d89e32dcacc0c69c54deac26d43",),
+    "task.completion": ("3baa51af2f4d627c2b1b2cffee38919540472a1215558c88e8616443efb7da1c",),
+    "task.gemini": ("e0d5e102be378a7f8c0ea11a53b76d237d3e00d58f9760bccd9632fb516964dd",),
+    "task.parallel": ("f47069f4d7c2b7fb68365437cab3225e11ab3fbdf2f6bf42d1f8109d8b61dd30",),
+    "task.tools": ("a5456fbfbe454734219a21362cff1e0d0bd7cc29aafe537381211e5215cfc2db",),
+    "telegram.clarify": ("525fe7ee807121a517b078dffe54a60ef0ceb4fc963a6963502d5948e60ae22f",),
+    "telegram.hint": ("6666669b447fd3ed089ade23cb60b89d5fc72e327667ed3a1b5402c804bde213",),
+    "telegram.rich": ("ece7cb1b68f6f71b1bbd2accbae775f99840573503f77c402a8086724a28483e",),
+    "tui.embedded": ("c533e3c6523877f024b96509d6afdc67d3091e89b350d32a02ea940b97542123",),
+    "tui.hint": ("de7d123e3a3c1fd525720a3ab3e24b300dc528e00d0552b8affa8439fa720cba",),
+}

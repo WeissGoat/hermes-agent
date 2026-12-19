@@ -359,8 +359,8 @@ class RuntimeMode:
                 brief = f"{brief}\n{edit_hint}"
             prefix.append(brief)
         workspace = build_coding_workspace_block(self.cwd) if workspace_block is None else workspace_block
-        trailing = [wording.render("coding.operator", f"Operator instructions (from config):\n{self.instructions}",
-                                   instructions=self.instructions)] if self.instructions else []
+        trailing = [wording.render_template("coding.operator", "Operator instructions (from config):\n{instructions}",
+                                            instructions=self.instructions)] if self.instructions else []
         return prefix, [workspace] if workspace else [], trailing
 
     def system_blocks(self) -> list[str]:

@@ -2,11 +2,12 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from functools import wraps
+from functools import lru_cache, wraps
+from hashlib import sha256
 import logging
 import re
 
-from agent.cloud_prompt_zh import BOUNDARY_ZH, WORDING, WORKSPACE_HEADER_ZH
+from agent.cloud_prompt_zh import BOUNDARY_ZH, REVIEWED, WORDING, WORKSPACE_HEADER_ZH
 
 logger = logging.getLogger(__name__)
 _FIELDS = re.compile(r"\{([a-z_]+)\}")
@@ -97,7 +98,24 @@ def current() -> PromptReplacements:
     return _current.get()
 
 
-def _template(key):
+def source_digest(source: str) -> str:
+    """Fingerprint the English literal or named template, never a rendered user value."""
+    return sha256(source.encode("utf-8")).hexdigest()
+
+
+@lru_cache(maxsize=128)
+def _warn_once(key: str) -> None:
+    logger.warning("cloud-zh: unreviewed prompt %s, using upstream wording until reviewed", key)
+
+
+def _approved(key: str, source: str) -> bool:
+    if source_digest(source) in REVIEWED.get(key, ()):
+        return True
+    _warn_once(key)
+    return False
+
+
+def _template(key, original):
     settings = current()
     if key in settings.originals:
         return None
@@ -105,26 +123,45 @@ def _template(key):
         for name, value in settings.custom:
             if name == key:
                 return value
-    return WORDING.get(key) if settings.preset else None
+    if settings.preset and _approved(key, original):
+        return WORDING.get(key)
+    return None
 
 
 def render(key, original, **fields):
     # A localization may replace an upstream block, never create one at an empty slot.
     if not original:
         return original
-    selected = _template(key)
+    selected = _template(key, original)
     if selected is None:
         return original
     # Only fixed, named fields in the template are expanded. A user-provided field
     # value is inserted once, verbatim, even if it contains braces or another field.
-    return _FIELDS.sub(lambda m: fields[m[1]], selected) if fields else selected
+    return _expand(selected, fields)
+
+
+def _expand(template, fields):
+    return _FIELDS.sub(lambda m: fields.get(m[1], m[0]), template)
+
+
+def render_template(key, original, **fields):
+    """Check the untranslated template before interpolating payloads, including on fallback."""
+    if not original:
+        return original
+    return _expand(_template(key, original) or original, fields)
 
 
 def runtime_boundary(heading, end):
     settings = current()
-    return BOUNDARY_ZH if settings.preset and "runtime.boundary" not in settings.originals else (heading, end)
+    key = "runtime.boundary"
+    if settings.preset and key not in settings.originals and heading and end and _approved(key, heading + "\n" + end):
+        return BOUNDARY_ZH
+    return heading, end
 
 
 def workspace_heading(original):
     settings = current()
-    return WORKSPACE_HEADER_ZH if settings.preset and "coding.workspace_heading" not in settings.originals else original
+    key = "coding.workspace_heading"
+    if settings.preset and key not in settings.originals and original and _approved(key, original):
+        return WORKSPACE_HEADER_ZH
+    return original

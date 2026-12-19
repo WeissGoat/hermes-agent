@@ -186,9 +186,9 @@ def _build_child_system_prompt(
     from agent import prompt_replacements as wording
     parts = [wording.render("delegate.role", "You are a focused subagent working on a specific delegated task.")]
     if workspace_path and str(workspace_path).strip():
-        parts.append(wording.render(
+        parts.append(wording.render_template(
             "delegate.workspace", "\nWORKSPACE PATH:\n"
-            f"{workspace_path}\n"
+            "{path}\n"
             "Use this exact path for local repository/workdir operations unless the task explicitly says otherwise.",
             path=str(workspace_path),
         ))
@@ -210,9 +210,9 @@ def _build_child_system_prompt(
                       else wording.render("delegate.nesting", _NESTED_CHILDREN_NOTE))
         parts.append(
             wording.render("delegate.orchestrator", _ORCHESTRATOR_BLOCK)
-            + wording.render("delegate.depth",
-                             f"NOTE: You are at depth {child_depth}. The delegation tree is capped at max_spawn_depth={max_spawn_depth}. ",
-                             depth=str(child_depth), limit=str(max_spawn_depth))
+            + wording.render_template("delegate.depth",
+                                      "NOTE: You are at depth {depth}. The delegation tree is capped at max_spawn_depth={limit}. ",
+                                      depth=str(child_depth), limit=str(max_spawn_depth))
             + child_note
         )
     return "\n".join(parts)
@@ -231,7 +231,7 @@ def child_task_message(goal: str, context: Optional[str]) -> str:
     from agent.prompt_cache_boundary import register_stable_prefix
 
     from agent import prompt_replacements as wording
-    prefix = wording.render("delegate.brief", f"CONTEXT:\n{context}\n\nTASK:\n", context=context)
+    prefix = wording.render_template("delegate.brief", "CONTEXT:\n{context}\n\nTASK:\n", context=context)
     register_stable_prefix(prefix)
     return prefix + goal
 

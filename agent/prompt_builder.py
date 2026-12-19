@@ -934,8 +934,8 @@ def _local_host_hints() -> list[str]:
     # naming Hermes' scratch dir here is what makes the TMPDIR export a habit rather than a hidden default.
     try:
         scratch = str(get_scratch_dir())
-        host_lines.append(wording.render(
-            "runtime.scratch", f"Scratch directory: {scratch} (TMPDIR points here; write temporary files "
+        host_lines.append(wording.render_template(
+            "runtime.scratch", "Scratch directory: {path} (TMPDIR points here; write temporary files "
             "and probes there, never under the system temp dir; entries idle for 24h are pruned)", path=scratch,
         ))
     except OSError:
@@ -988,28 +988,28 @@ def _bot_screen_hint() -> str:
 
 def _remote_backend_hint(backend: str) -> str:
     """Backend-only block for remote/sandbox backends (host info deliberately suppressed)."""
-    lead = (f"Terminal backend: {backend}. Your `terminal`, `read_file`, `write_file`, `patch`, and "
-            f"`search_files` tools all operate inside ")
+    lead = ("Terminal backend: {backend}. Your `terminal`, `read_file`, `write_file`, `patch`, and "
+            "`search_files` tools all operate inside ")
     probe = _probe_remote_backend(backend)
     if probe:
         original = lead + (
-            f"this {backend} environment — NOT on the machine where Hermes itself is running. The host OS, "
-            f"home, and cwd of the Hermes process are irrelevant; only the following backend state matters:\n{probe}\n"
-            f"  The sandbox's current user, $HOME, and working directory are not listed here; if you need them, "
-            f"probe directly with a terminal call like `whoami && pwd`."
+            "this {backend} environment — NOT on the machine where Hermes itself is running. The host OS, "
+            "home, and cwd of the Hermes process are irrelevant; only the following backend state matters:\n{probe}\n"
+            "  The sandbox's current user, $HOME, and working directory are not listed here; if you need them, "
+            "probe directly with a terminal call like `whoami && pwd`."
         )
-        return wording.render("runtime.remote_probed", original, backend=backend, probe=probe)
+        return wording.render_template("runtime.remote_probed", original, backend=backend, probe=probe)
     description = (
         _BACKEND_FALLBACK_DESCRIPTIONS.get(backend)
         or _plugin_backend_attr(backend, "env_description")
         or f"a {backend} environment (likely Linux)"
     )
     original = lead + (
-        f"{description} — NOT on the machine where Hermes itself runs. The backend probe didn't respond at "
-        f"prompt-build time, so the sandbox's OS, current user, $HOME, and working directory are unknown from here. "
-        f"If you need them, probe directly with a terminal call like `uname -a && whoami && pwd`."
+        "{description} — NOT on the machine where Hermes itself runs. The backend probe didn't respond at "
+        "prompt-build time, so the sandbox's OS, current user, $HOME, and working directory are unknown from here. "
+        "If you need them, probe directly with a terminal call like `uname -a && whoami && pwd`."
     )
-    return wording.render("runtime.remote_unprobed", original, backend=backend, description=description)
+    return wording.render_template("runtime.remote_unprobed", original, backend=backend, description=description)
 
 
 def _config_readonly(what: str) -> dict:
@@ -1332,10 +1332,10 @@ def _render_skills_index(
     if demoted:
         hidden_note = wording.render("skills.compact", hidden_note)
     if unloadable:
-        duplicate_note = (f"\n(A copy of {', '.join(unloadable)} is not listed: it shares both its name and its path "
+        duplicate_note = ("\n(A copy of {names} is not listed: it shares both its name and its path "
                         "with a different skill in the same skills directory tier (e.g. another external_dirs entry), "
                         "so skill_view cannot load it — rename one.)")
-        hidden_note += wording.render("skills.duplicate", duplicate_note, names=", ".join(unloadable))
+        hidden_note += wording.render_template("skills.duplicate", duplicate_note, names=", ".join(unloadable))
     # Don't name web_search when the session has no web tools (dangling reference).
     _basic_tools = "terminal" if available_tools is not None and "web_search" not in available_tools else "web_search or terminal"
     index_lines = []

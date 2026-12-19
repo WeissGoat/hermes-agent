@@ -19,11 +19,21 @@ RUN set -eu; py=/opt/hermes/.venv/bin/python; \
     purelib="$("$py" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')" && \
     echo /opt/cloud-skill-libs > "$purelib/cloud-skills.pth"
 ENV UV_CACHE_DIR=/opt/data/cache/uv UV_PYTHON_INSTALL_DIR=/opt/data/cache/uv-python UV_LINK_MODE=copy
+# Check both inputs BEFORE replacing upstream modules. Keep a readable report even in manual builds.
+RUN --network=none --mount=type=bind,source=docker/cloud,target=/review/docker/cloud \
+    --mount=type=bind,source=agent,target=/review/agent \
+    --mount=type=bind,source=tools,target=/review/tools \
+    --mount=type=bind,source=plugins/platforms,target=/review/plugins/platforms \
+    /opt/hermes/.venv/bin/python -B /review/docker/cloud/prompt_inventory.py --official /opt/hermes \
+        > /opt/hermes/docker/cloud/prompt-review.txt && cat /opt/hermes/docker/cloud/prompt-review.txt
 COPY --chmod=0644 agent/system_prompt.py agent/prompt_builder.py agent/prompt_replacements.py agent/cloud_prompt_zh.py agent/agent_init.py agent/surface_switch.py agent/coding_context.py /opt/hermes/agent/
 COPY --chmod=0644 tools/delegate_tool.py tools/delegate_tool_progress.py tools/delegate_tool_child_run.py /opt/hermes/tools/
 COPY --chmod=0644 hermes_cli/config_defaults.py /opt/hermes/hermes_cli/
-COPY --chmod=0644 docker/cloud/smoke.py /opt/hermes/docker/cloud/smoke.py
-RUN --mount=type=tmpfs,target=/opt/data /opt/hermes/.venv/bin/python /opt/hermes/docker/cloud/smoke.py
+COPY --chmod=0644 docker/cloud/smoke.py docker/cloud/review_translations.py /opt/hermes/docker/cloud/
+RUN --network=none --mount=type=tmpfs,target=/opt/data \
+    /opt/hermes/.venv/bin/python -B /opt/hermes/docker/cloud/review_translations.py \
+        >> /opt/hermes/docker/cloud/prompt-review.txt && cat /opt/hermes/docker/cloud/prompt-review.txt && \
+    /opt/hermes/.venv/bin/python /opt/hermes/docker/cloud/smoke.py
 COPY --chmod=0644 agent/image_routing.py agent/vision_message_prep.py /opt/hermes/agent/
 COPY --chmod=0644 tools/vision_tools.py /opt/hermes/tools/
 COPY --chmod=0644 tui_gateway/prompt_turn.py /opt/hermes/tui_gateway/

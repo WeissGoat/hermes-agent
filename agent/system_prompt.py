@@ -405,13 +405,13 @@ def _active_profile_line(agent: Any) -> str:
         _root_str = str(get_default_hermes_root() if _agent_home_path is not None else get_hermes_home())
         original = (
             "Active Hermes profile: default. Other profiles (if any) live "
-            "under " + _root_str + "/profiles/<name>/. Each profile has its own "
+            "under {root}/profiles/<name>/. Each profile has its own "
             "skills/, plugins/, cron/, and memories/ that affect a different "
             "session than this one. Do not modify another profile's "
             "skills/plugins/cron/memories unless the user explicitly directs "
             "you to."
         )
-        return wording.render("runtime.profile_default", original, root=_root_str)
+        return wording.render_template("runtime.profile_default", original, root=_root_str)
     # A non-default name is only returned when the resolved home is ALREADY
     # <root>/profiles/<name>, so the profile home is the session home itself.
     profile_home = str(_agent_home_path) if _agent_home_path is not None else str(get_hermes_home())
@@ -422,15 +422,15 @@ def _active_profile_line(agent: Any) -> str:
     # NOT get_hermes_home().
     default_root = get_default_hermes_root()
     original = (
-        f"Active Hermes profile: {active_profile}. This session reads "
-        f"and writes {profile_home}/. The default "
-        f"profile's data lives at {default_root}/skills/, {default_root}/plugins/, "
-        f"{default_root}/cron/, {default_root}/memories/ — those belong to a "
-        f"different session run from a different shell. Do NOT modify "
-        f"another profile's skills/plugins/cron/memories unless the user "
-        f"explicitly directs you to."
+        "Active Hermes profile: {name}. This session reads "
+        "and writes {home}/. The default "
+        "profile's data lives at {root}/skills/, {root}/plugins/, "
+        "{root}/cron/, {root}/memories/ — those belong to a "
+        "different session run from a different shell. Do NOT modify "
+        "another profile's skills/plugins/cron/memories unless the user "
+        "explicitly directs you to."
     )
-    return wording.render("runtime.profile_named", original, name=active_profile, home=profile_home, root=str(default_root))
+    return wording.render_template("runtime.profile_named", original, name=active_profile, home=profile_home, root=str(default_root))
 
 
 def _default_platform_hint(platform_key: str, tool_names: Any = ()) -> str:
@@ -752,7 +752,8 @@ def _post_workspace_parts(agent: Any) -> list[str]:
             from tools.env_probe import get_environment_probe_line
             probe = get_environment_probe_line()
             if probe.startswith("Python toolchain: "):
-                probe = wording.render("runtime.toolchain", probe, facts=probe.removeprefix("Python toolchain: "))
+                probe = wording.render_template("runtime.toolchain", "Python toolchain: {facts}",
+                                                facts=probe.removeprefix("Python toolchain: "))
             parts.append(probe)
         except Exception:
             pass  # Probe failure must never block prompt build.

@@ -27,17 +27,25 @@ from agent.surface_switch import split_runtime_boundary
 from types import SimpleNamespace
 
 stub = SimpleNamespace(load_soul_identity=False, skip_context_files=True)
-for config, expected in (({}, "You are Hermes Agent"), ({"preset": "cloud-zh"}, "你是一个 agent。"), ({}, "You are Hermes Agent")):
+source = prompt_builder.DEFAULT_AGENT_IDENTITY
+localized = (wording.WORDING["identity.default"] if wording._approved("identity.default", source) else source)
+for config, expected in (({}, source), ({"preset": "cloud-zh"}, localized), ({}, source)):
     with wording.scope(wording.from_config(config)):
         identity, used_soul = system_prompt._identity_parts(stub, None)
-        assert not used_soul and identity[0].startswith(expected)
+        assert not used_soul and identity[0] == expected
         assert prompt_builder.build_memory_guidance(False, False) == ""
         heading, end = wording.runtime_boundary(prompt_builder.RUNTIME_ENVIRONMENT_HEADING, prompt_builder.RUNTIME_ENVIRONMENT_END)
         assert split_runtime_boundary(f"id\n\n{heading}\n\nhost\n\n{end}")[0] == "id"
+original = prompt_builder.build_memory_guidance(False, True, skill_manage_available=False)
 with wording.scope(wording.from_config({"preset": "cloud-zh"})):
     read_only = prompt_builder.build_memory_guidance(False, True, skill_manage_available=False)
-    assert "target='user'" in read_only and "即使当前无法写入技能" in read_only
-    assert "替换或合并过时条目" in read_only
+    if wording._approved("memory.profile_only", original):
+        assert "target='user'" in read_only and "即使当前无法写入技能" in read_only
+        assert "替换或合并过时条目" in read_only
+    else:
+        assert read_only == original
+    changed = system_prompt.PARALLEL_TOOL_CALL_GUIDANCE + "\nNew upstream rule."
+    assert wording.render("task.parallel", changed) == changed
     bridge = SimpleNamespace(valid_tool_names={"tool_search", "tool_call"}, _kanban_worker_guidance="")
     assert system_prompt._tool_guidance_block(bridge) is None
     assert wording.render("task.completion", "") == ""

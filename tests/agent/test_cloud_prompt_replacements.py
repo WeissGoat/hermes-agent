@@ -17,7 +17,7 @@ def test_opt_in_overrides_and_custom_soul():
     stub = SimpleNamespace(load_soul_identity=True, skip_context_files=False)
     with wording.scope(preset):
         assert wording.render("task.parallel", "parallel") == "parallel"
-        assert wording.render("task.completion", "complete").startswith("# 完成任务")
+        assert wording.render("task.completion", sp.TASK_COMPLETION_GUIDANCE).startswith("# 完成任务")
         with patch.object(pb, "load_soul_md", return_value=pb.DEFAULT_AGENT_IDENTITY):
             assert sp._identity_parts(stub, None)[0][0].startswith("你是一个 agent。")
         with patch.object(pb, "load_soul_md", return_value="Hermes / custom {path}"):
@@ -27,6 +27,43 @@ def test_opt_in_overrides_and_custom_soul():
             assert wording.render("delegate.workspace", "original", path="/tmp") == "original"
     assert wording.current() == stock
     assert wording.render("task.completion", "complete") == "complete"
+
+
+def test_changed_rule_keeps_new_source_while_reviewed_neighbors_stay_localized(caplog):
+    added = "A new rule in the next upstream release."
+    changed = sp.PARALLEL_TOOL_CALL_GUIDANCE + "\n" + added
+    wording._warn_once.cache_clear()
+    with wording.scope(wording.from_config({"preset": "cloud-zh"})):
+        assert wording.render("task.parallel", sp.PARALLEL_TOOL_CALL_GUIDANCE) != sp.PARALLEL_TOOL_CALL_GUIDANCE
+        assert wording.render("task.parallel", changed) == changed
+        assert wording.render("task.parallel", changed) == changed
+        assert wording.render("task.parallel", "") == ""
+        assert wording.render("new.upstream", added) == added
+        assert wording.render("task.completion", sp.TASK_COMPLETION_GUIDANCE).startswith("# 完成任务")
+        assert wording.runtime_boundary("New environment", "New end") == ("New environment", "New end")
+        assert wording.workspace_heading("New heading") == "New heading"
+    assert caplog.text.count("task.parallel") == 1 and added not in caplog.text
+
+
+def test_unreviewed_template_expands_once_and_keeps_operator_choices(caplog):
+    context = "private {context}\nuser data {path}"
+    source = "Revised context: {context}\n"
+    for config in ({}, {"preset": "cloud-zh"}):
+        with wording.scope(wording.from_config(config)):
+            assert wording.render_template("delegate.brief", source, context=context) == f"Revised context: {context}\n"
+    with wording.scope(wording.from_config({"preset": "cloud-zh", "overrides": {"delegate.brief": "Custom {context}"}})):
+        assert wording.render_template("delegate.brief", source, context=context) == "Custom " + context
+    assert "private" not in caplog.text and "user data" not in caplog.text
+
+
+def test_changed_source_in_actual_agent_preserves_reviewed_rules():
+    agent = SimpleNamespace(valid_tool_names={"read_file"}, model="gemini", _tool_use_enforcement=True,
+                            _execution_guidance=False)
+    revised = sp.PARALLEL_TOOL_CALL_GUIDANCE + "\nKeep this additional requirement."
+    with patch.object(sp, "PARALLEL_TOOL_CALL_GUIDANCE", revised), wording.scope(wording.from_config({"preset": "cloud-zh"})):
+        parts = sp._guidance_parts(agent)
+        assert revised in parts and wording.WORDING["task.completion"] in parts
+        assert wording.WORDING["task.parallel"] not in parts
 
 
 def test_shared_skill_cache_is_scoped_to_wording(tmp_path):
