@@ -38,3 +38,8 @@ COPY --chmod=0644 hermes_cli/model_switch_providers.py hermes_cli/models.py /opt
 COPY --chmod=0644 plugins/platforms/telegram/adapter.py /opt/hermes/plugins/platforms/telegram/
 COPY --chmod=0644 locales/en.yaml locales/zh.yaml locales/zh-hant.yaml /opt/hermes/locales/
 COPY --chmod=0644 agent/auxiliary_client.py /opt/hermes/agent/
+# Exercise both runtime identities without persisting locks in the image.
+RUN --network=none --mount=type=tmpfs,target=/opt/data --mount=type=tmpfs,target=/root \
+    --mount=type=bind,source=docker/cloud/check_gateway_locks.py,target=/opt/hermes/check_gateway_locks.py \
+    chown hermes:hermes /opt/data && \
+    HERMES_RUN_AS_ROOT=1 /opt/hermes/docker/main-wrapper.sh /opt/hermes/.venv/bin/python /opt/hermes/check_gateway_locks.py

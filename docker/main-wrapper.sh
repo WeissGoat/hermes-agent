@@ -34,6 +34,12 @@ drop() {
             # The CLI shim would otherwise drop privileges a second time.
             export HERMES_DOCKER_EXEC_AS_ROOT=1
             export HERMES_ALLOW_ROOT_GATEWAY=1
+            # HOME stays on the data volume. Use the root CLI's lock directory
+            # so the unprivileged Dashboard owns only its own rendezvous files.
+            case "${XDG_STATE_HOME:-}" in
+                /*) ;;  # Honor the configured state root, as gateway.status does.
+                *) export HERMES_GATEWAY_LOCK_DIR="${HERMES_GATEWAY_LOCK_DIR:-/root/.local/state/hermes/gateway-locks}" ;;
+            esac
         else
             set -- s6-setuidgid hermes "$@"
         fi
