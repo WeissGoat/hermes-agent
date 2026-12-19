@@ -2296,6 +2296,28 @@ def _probe_result(
         "used_fallback": used_fallback}
 
 
+def _read_probe_catalog(url: str, **kwargs: Any) -> dict[str, Any]:
+    """Read native Gemini pages for the same validation and discovery path as data[].id."""
+    page = _get_json(url, **kwargs)
+    if (not url.endswith("/v1beta/models") or not isinstance(page, dict)
+            or "data" in page or not isinstance(page.get("models"), list)):
+        return page
+    rows = []
+    seen = set()
+    while True:
+        for item in page["models"]:
+            name = item.get("name") if isinstance(item, dict) else None
+            if isinstance(name, str) and name.startswith("models/"):
+                rows.append({**item, "id": name.removeprefix("models/")})
+        token = page.get("nextPageToken")
+        if not token:
+            return {"data": rows}
+        if not isinstance(token, str) or token in seen:
+            raise ValueError("Invalid Gemini catalog cursor")
+        seen.add(token)
+        page = _get_json(url + "?" + urllib.parse.urlencode({"pageToken": token}), **kwargs)
+
+
 def probe_api_models(
     api_key: Optional[str], base_url: Optional[str], timeout: float = 5.0,
     api_mode: Optional[str] = None, request_headers: Optional[dict[str, str]] = None, *, raw_picker_catalog: bool = False,
@@ -2351,7 +2373,7 @@ def probe_api_models(
         url = candidate_base.rstrip("/") + "/models"
         tried.append(url)
         try:
-            data = _get_json(url, timeout=timeout, headers=headers, **_open_kwargs)
+            data = _read_probe_catalog(url, timeout=timeout, headers=headers, **_open_kwargs)
         except Exception as exc:
             # TLS, authentication and parsing failures must not hide corrected settings.
             cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
