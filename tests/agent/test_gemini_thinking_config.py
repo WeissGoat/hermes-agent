@@ -16,6 +16,20 @@ from agent.transports.chat_completions import (
 )
 
 
+@pytest.mark.parametrize("model", ["gemini-helium", "gemini-helium-medium", "google/gemini-4-helium", "gemini-4-hydrogen"])
+def test_named_gemini_family_uses_separate_thinking_level(model):
+    from providers import get_provider_profile
+
+    profile = get_provider_profile("gemini")
+    for effort in ("low", "medium", "high", "xhigh"):
+        extra = profile.build_extra_body(model=model, reasoning_config={"enabled": True, "effort": effort},
+                                         base_url="https://generativelanguage.googleapis.com/v1beta")
+        assert extra["thinking_config"] == {"includeThoughts": True, "thinkingLevel": effort}
+    assert _build_gemini_thinking_config(model, {"enabled": False}) == {
+        "includeThoughts": False, "thinkingLevel": "low"}
+    assert _build_gemini_thinking_config(model, None) is None
+
+
 @pytest.mark.parametrize(
     "model,disabled_field",
     [

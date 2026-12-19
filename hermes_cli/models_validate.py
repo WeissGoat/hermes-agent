@@ -229,9 +229,20 @@ def _whitespace_allowed(req: _Request) -> bool:
     return provider_allows_model_whitespace(req.provider or req.normalized, req.base_url)
 
 
+def _cpa_effort_variant(model_id, catalog: set[str]) -> bool:
+    if not isinstance(model_id, str) or not model_id.startswith("gemini-"):
+        return False
+    family, _, suffix = model_id.rpartition("-")
+    return suffix in {"low", "medium", "high", "xhigh"} and family in catalog and not family.endswith("-tiered")
+
+
 def offered_model_ids(models, provider: Optional[str], base_url: Optional[str] = None) -> list:
-    """Ids a picker may show. Drops whitespace the validator will refuse; keeps the rest."""
+    """Picker-only filtering. Keep discovery, typed IDs and saved sessions lossless."""
     ids = list(models or [])
+    if _provider_token(provider).removeprefix("custom:") in {"cpa-gemini", "cpa-chat", "cpa-anthropic", "cpa"}:
+        # Only collapse when CPA offers the exact family ID on this same route.
+        catalog = {mid for mid in ids if isinstance(mid, str)}
+        ids = [mid for mid in ids if not _cpa_effort_variant(mid, catalog)]
     if provider_allows_model_whitespace(provider, base_url):
         return ids
     return [model_id for model_id in ids if not (isinstance(model_id, str) and any(ch.isspace() for ch in model_id))]

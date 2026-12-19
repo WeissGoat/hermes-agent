@@ -93,8 +93,15 @@ META_AI_EFFORTS: tuple[str, ...] = ("minimal", "low", "medium", "high", "xhigh")
 #: Gemini 4 (``gemini-4-argon``) ``thinkingLevel``: thinking cannot be disabled, ``minimal`` and
 #: ``thinkingBudget`` 400 (live on Vertex global, 2026-10-13).
 GEMINI4_THINKING_LEVELS: tuple[str, ...] = ("low", "medium", "high")
-#: Gemini 4 models with a fourth ``xhigh`` level (Argon and Carbon answer 400 to it), on AI Studio and Vertex.
-GEMINI4_XHIGH_MODELS: tuple[str, ...] = ("gemini-4-hydrogen", "gemini-4-neon")
+# Helium is also advertised without a generation number. Keep the actual request ID intact.
+GEMINI4_XHIGH_MODELS = ("gemini-4-hydrogen", "gemini-4-neon", "gemini-helium", "gemini-4-helium")
+
+
+def gemini4_thinking_levels(name: str) -> tuple[str, ...]:
+    """Levels for a normalized native Gemini ID, including explicit effort variants."""
+    if any(name == family or name.startswith(family + "-") for family in GEMINI4_XHIGH_MODELS):
+        return (*GEMINI4_THINKING_LEVELS, "xhigh")
+    return GEMINI4_THINKING_LEVELS if name.startswith("gemini-4") else ()
 
 
 def gemini_top_thinking_level(model: Optional[str], reasoning_config: object, thinking_config: dict) -> dict:

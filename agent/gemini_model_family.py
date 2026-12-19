@@ -11,9 +11,9 @@ import re
 from typing import Any, Optional
 
 from agent.reasoning_effort import (
-    GEMINI4_THINKING_LEVELS,
     bare_gemini_model_id,
     clamp_effort,
+    gemini4_thinking_levels,
 )
 
 # Published max output-token ceiling shared by every current Gemini text model; used
@@ -107,11 +107,11 @@ def build_gemini_thinking_config(model: str, reasoning_config: dict | None) -> d
     if not normalized_model.startswith("gemini"):
         return None
     effort = str(reasoning_config.get("effort", "medium") or "medium").strip().lower()
-    if normalized_model.startswith("gemini-4"):
+    if levels := gemini4_thinking_levels(normalized_model):
         # Gemini 4 always thinks: a disable request gets the floor level with thoughts hidden.
         disabled = reasoning_config.get("enabled") is False or effort == "none"
-        level = "low" if disabled else clamp_effort(effort, GEMINI4_THINKING_LEVELS)
-        return {"includeThoughts": not disabled, "thinkingLevel": level if level in GEMINI4_THINKING_LEVELS else "medium"}
+        level = "low" if disabled else clamp_effort(effort, levels)
+        return {"includeThoughts": not disabled, "thinkingLevel": level if level in levels else "medium"}
     if reasoning_config.get("enabled") is False or effort == "none":
         config: dict[str, Any] = {"includeThoughts": False}
         if normalized_model.startswith("gemini-2.5-"):
