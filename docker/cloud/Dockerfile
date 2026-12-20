@@ -29,6 +29,7 @@ RUN --network=none --mount=type=bind,source=docker/cloud,target=/review/docker/c
 COPY --chmod=0644 agent/system_prompt.py agent/prompt_builder.py agent/prompt_replacements.py agent/cloud_prompt_zh.py agent/agent_init.py agent/surface_switch.py agent/coding_context.py /opt/hermes/agent/
 COPY --chmod=0644 tools/delegate_tool.py tools/delegate_tool_progress.py tools/delegate_tool_child_run.py /opt/hermes/tools/
 COPY --chmod=0644 hermes_cli/config_defaults.py /opt/hermes/hermes_cli/
+COPY --chmod=0644 agent/gemini_model_family.py agent/reasoning_effort.py /opt/hermes/agent/
 COPY --chmod=0644 docker/cloud/smoke.py docker/cloud/review_translations.py /opt/hermes/docker/cloud/
 RUN --network=none --mount=type=tmpfs,target=/opt/data \
     /opt/hermes/.venv/bin/python -B /opt/hermes/docker/cloud/review_translations.py \
@@ -50,7 +51,6 @@ COPY --chmod=0755 docker/s6-rc.d/dashboard/run /etc/s6-overlay/s6-rc.d/dashboard
 RUN sh -n /opt/hermes/docker/stage2-hook.sh && sh -n /etc/s6-overlay/s6-rc.d/dashboard/run
 COPY --chmod=0644 gateway/slash_commands_model.py /opt/hermes/gateway/
 COPY --chmod=0644 hermes_cli/model_switch_providers.py hermes_cli/models.py hermes_cli/models_validate.py /opt/hermes/hermes_cli/
-COPY --chmod=0644 agent/gemini_model_family.py agent/reasoning_effort.py /opt/hermes/agent/
 COPY --chmod=0644 plugins/platforms/telegram/adapter.py /opt/hermes/plugins/platforms/telegram/
 COPY --chmod=0644 locales/en.yaml locales/zh.yaml locales/zh-hant.yaml /opt/hermes/locales/
 COPY --chmod=0644 agent/auxiliary_client.py /opt/hermes/agent/

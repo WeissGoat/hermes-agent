@@ -6,7 +6,7 @@ sys.path.insert(0, "/opt/hermes")
 from providers import get_provider_profile
 
 profile = get_provider_profile("custom:cpa-gemini")
-from plugins.model_providers.google.native_adapter import GeminiNativeClient, translate_stream_event
+from plugins.model_providers.google.native_adapter import GeminiNativeClient, build_gemini_request, translate_stream_event
 assert profile.name == "cpa-gemini"
 with profile.create_client(base_url="http://localhost/v1beta", api_key="test") as client:
     assert isinstance(client, GeminiNativeClient)
@@ -21,6 +21,20 @@ for i in range(6):
 assert [call.index for call in calls] == list(range(6))
 assert [json.loads(call.function.arguments)["path"] for call in calls] == [f"/work/{i}" for i in range(6)]
 print("Named relay profile and six independent stream slots passed")
+
+# A fast-path success message alone says nothing about pixels on the wire.
+png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+for model in ("gemini-helium", "gemini-helium-xhigh", "gemini-4-hydrogen"):
+    payload = build_gemini_request(model=model, messages=[
+        {"role": "assistant", "tool_calls": [
+            {"id": "view", "type": "function", "function": {"name": "vision_analyze", "arguments": "{}"}}]},
+        {"role": "tool", "name": "vision_analyze", "tool_call_id": "view", "content": [
+            {"type": "text", "text": "Image loaded"},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64," + png}}]},
+    ])
+    response = payload["contents"][-1]["parts"][0]["functionResponse"]
+    assert response["id"] == "view" and response["parts"][0]["inlineData"]["data"] == png, model
+print("Helium and Hydrogen native tool image replay passed")
 
 from agent import prompt_builder, prompt_replacements as wording, system_prompt
 from agent.surface_switch import split_runtime_boundary

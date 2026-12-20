@@ -674,10 +674,14 @@ def _vision_tool_messages():
         "gemini-3-flash-preview",
         "gemini-3-pro-preview",
         "gemini-3.1-flash-lite-preview",
+        "gemini-4-hydrogen",
+        "gemini-helium",
+        "google/gemini-helium-xhigh",
+        "gemini/gemini-helium-tiered-high",
     ],
 )
-def test_gemini_3x_embeds_image_in_function_response_parts(model):
-    """Gemini 3.x multimodal tool results embed inlineData inside functionResponse.parts."""
+def test_modern_gemini_embeds_image_in_function_response_parts(model):
+    """The tool response carries the matching call ID and the exact image bytes."""
     from plugins.model_providers.google.native_adapter import build_gemini_request
 
     request = build_gemini_request(
@@ -687,9 +691,10 @@ def test_gemini_3x_embeds_image_in_function_response_parts(model):
         tool_choice=None,
     )
     fr = request["contents"][1]["parts"][0]["functionResponse"]
-    assert "parts" in fr, "Gemini 3.x must embed image inlineData in functionResponse.parts"
+    assert "parts" in fr, "Gemini 3+ must embed image inlineData in functionResponse.parts"
+    assert fr["id"] == request["contents"][0]["parts"][0]["functionCall"]["id"] == "call_1"
     assert fr["parts"][0]["inlineData"]["mimeType"] == "image/png"
-    assert fr["parts"][0]["inlineData"]["data"]
+    assert fr["parts"][0]["inlineData"]["data"] == _PNG_DATA_URL.split(",", 1)[1]
 
 
 def test_gemini_2x_does_not_embed_image_parts():

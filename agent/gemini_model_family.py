@@ -38,9 +38,12 @@ def gemini_version(model: str) -> tuple[int, int]:
 
 
 def gemini_requires_tool_call_ids(model: str) -> bool:
-    """Gemini 3+ needs explicit functionCall/functionResponse ids so replayed parallel tool calls
-    pair with their responses; 2.x rejects the field."""
-    return gemini_version(model) >= (3, 0)
+    """Gemini 3+ pairs tool calls by ID and accepts images in functionResponse.parts."""
+    if gemini_version(model) >= (3, 0):
+        return True
+    # The Gemini 4 capability table also knows unnumbered relay IDs such as
+    # gemini-helium. Keep the request ID and unrelated version policies intact.
+    return bool(gemini4_thinking_levels(bare_gemini_model_id(model).lower()))
 
 
 def gemini_uses_thinking_level(model: str) -> bool:
