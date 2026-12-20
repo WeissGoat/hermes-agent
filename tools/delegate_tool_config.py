@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Dict, Iterator, List, NamedTuple, Optional
+from gateway.session_policy import active_policy, launch_skills
 from utils import base_url_hostname, is_truthy_value
 from hermes_cli.fallback_config import scoped_fallback_chain
 
@@ -80,6 +82,14 @@ def _warn_once(flag_name: str, message: str, *args: Any) -> None:
 
 def _get_oneshot_max_children() -> int:
     """delegation.oneshot_max_children (total children per finite one-shot session; 0 = unlimited)."""
+    # Match only skills explicitly passed at launch. Viewing a skill during a
+    # turn must not change the budget, or affect another session in this worker.
+    exempt = _load_config().get("oneshot_unlimited_skills")
+    if isinstance(exempt, list) and exempt:
+        policy = active_policy()
+        if policy and policy.source == "oneshot" and not policy.ignore_user_config:
+            if any(name in exempt for name in launch_skills(json.loads(policy.request_json))):
+                return 0
     return _knob(
         "oneshot_max_children", None, lambda v: max(0, int(v)), 2,
         "delegation.oneshot_max_children=%r is not a valid integer; using default 2",

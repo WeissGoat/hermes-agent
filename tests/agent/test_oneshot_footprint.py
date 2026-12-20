@@ -61,6 +61,37 @@ def test_oneshot_delegation_budget_charges_total_children_then_refuses(oneshot, 
     assert delegate_tool._oneshot_spawn_budget(parent, 50) is None
 
 
+def test_oneshot_budget_exempts_only_matching_launch_skills(tmp_path, monkeypatch):
+    from gateway.session_policy import build_policy, policy_scope
+    from tools import delegate_tool, delegate_tool_config
+
+    config = {"oneshot_max_children": 2, "oneshot_unlimited_skills": ["visual-review"]}
+    monkeypatch.setattr(delegate_tool_config, "_load_config", lambda: config)
+
+    def charge(skills):
+        request = {"source": "oneshot", "cwd": str(tmp_path), "model": "m"}
+        if skills:
+            request["skills"] = skills
+        with policy_scope(build_policy(request, {})):
+            parent = type("P", (), {})()
+            assert delegate_tool._oneshot_spawn_budget(parent, 2) is None
+            return delegate_tool._oneshot_spawn_budget(parent, 4)
+
+    assert charge(["helper", "visual-review"]) is None
+    assert "oneshot_max_children" in charge(["visual-review-extra"])
+    assert "oneshot_max_children" in charge([])
+    config.clear()
+    assert "oneshot_max_children" in charge(["visual-review"])
+
+
+def test_oneshot_budget_without_launch_policy_obeys_profile(oneshot, monkeypatch):
+    from tools import delegate_tool_config
+
+    config = {"oneshot_max_children": 7, "oneshot_unlimited_skills": ["visual-review"]}
+    monkeypatch.setattr(delegate_tool_config, "_load_config", lambda: config)
+    assert delegate_tool_config._get_oneshot_max_children() == 7
+
+
 def test_gateway_owned_oneshot_session_keeps_skill_manage_and_takes_its_prompt_from_the_frozen_policy(tmp_path, monkeypatch):
     """The gateway daemon never has the client's HERMES_SINGLE_QUERY_SESSION: a `chat -q` session it owns is
     one-shot by its frozen ``oneshot`` source, so it gets the one-shot skills prompt; its tool list still offers
