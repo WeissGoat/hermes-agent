@@ -1,14 +1,28 @@
 """Exercise foreground gateway discovery with an existing Dashboard-owned directory."""
 import os
+import stat
 import subprocess
 import sys
 from pathlib import Path
 
 from gateway import host_rendezvous as hr
 
+# Dockerfile mounts a disposable tmpfs here. Simulate both old data owners.
+home = Path(os.environ["HERMES_HOME"])
+if not any(line.split()[1:3] == [str(home), "tmpfs"] for line in Path("/proc/mounts").read_text().splitlines()):
+    raise RuntimeError("this build check requires a disposable tmpfs at HERMES_HOME")
+marker = home / "home/.hermes/workspace/project"
+marker.mkdir(parents=True)
+os.chown(marker, 1234, 2345)
+for _ in range(2):
+    subprocess.run([sys.executable, "-I", "/opt/hermes/docker/cloud/root_home.py", str(home)], check=True)
+    assert home.stat().st_uid == 0 and stat.S_IMODE(home.stat().st_mode) == 0o750
+    assert (marker.stat().st_uid, marker.stat().st_gid) == (1234, 2345)
+
 # The Dashboard starts as a sibling under s6, without the foreground wrapper's exports.
-dashboard_env = dict(os.environ, HOME="/opt/data")
-dashboard_env.pop("HERMES_GATEWAY_LOCK_DIR", None)
+cli_env = dict(os.environ, HOME="/root")
+cli_env.pop("HERMES_GATEWAY_LOCK_DIR", None)
+dashboard_env = dict(cli_env, HOME=str(home), HERMES_GATEWAY_LOCK_DIR=str(home / ".dashboard/gateway-locks"))
 dashboard = subprocess.check_output(
     ["/command/s6-setuidgid", "hermes", sys.executable, "-c", """
 from gateway.host_rendezvous import ensure_host_state_dir
@@ -35,5 +49,5 @@ owner = host_gateway_serving("default")
 assert owner and owner.source == "host_record" and owner.pid == os.getppid()
 assert hr.claim_host_lock(hr.ROLE_GATEWAY)[0] == hr.HostLockOutcome.HELD_BY_OTHER
 """],
-    env=dict(dashboard_env, HOME="/root"), check=True, timeout=30,
+    env=cli_env, check=True, timeout=30,
 )

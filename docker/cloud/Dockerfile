@@ -43,6 +43,11 @@ COPY --chmod=0644 hermes_cli/cli_chat_turn_mixin.py hermes_cli/cli_single_query.
 RUN printf '#!/bin/sh\nexec /opt/cloud-tools/bin/python "$@"\n' >/usr/local/bin/cloud-python && chmod 0755 /usr/local/bin/cloud-python && ln -sf cloud-python /usr/local/bin/python3.11
 COPY --chmod=0644 tools/send_message_tool.py /opt/hermes/tools/
 COPY --chmod=0644 docker/cloud/compose-entrypoint.py /opt/hermes/docker/cloud/
+COPY --chmod=0644 docker/cloud/root_home.py /opt/hermes/docker/cloud/
+COPY --chmod=0755 docker/stage2-hook.sh /opt/hermes/docker/
+COPY --chmod=0755 docker/hermes-exec-shim.sh /opt/hermes/bin/hermes
+COPY --chmod=0755 docker/s6-rc.d/dashboard/run /etc/s6-overlay/s6-rc.d/dashboard/run
+RUN sh -n /opt/hermes/docker/stage2-hook.sh && sh -n /etc/s6-overlay/s6-rc.d/dashboard/run
 COPY --chmod=0644 gateway/slash_commands_model.py /opt/hermes/gateway/
 COPY --chmod=0644 hermes_cli/model_switch_providers.py hermes_cli/models.py hermes_cli/models_validate.py /opt/hermes/hermes_cli/
 COPY --chmod=0644 agent/gemini_model_family.py agent/reasoning_effort.py /opt/hermes/agent/

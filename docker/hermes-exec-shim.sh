@@ -36,7 +36,7 @@
 # Opt-out: set HERMES_DOCKER_EXEC_AS_ROOT=1 (1/true/yes, case-insensitive)
 # to keep running as root. Reserved for diagnostic sessions where the
 # operator deliberately wants root semantics — e.g. inspecting root-only
-# state via the hermes CLI. Default is to drop.
+# state via the hermes CLI. Cloud root mode defaults to the gateway UID.
 
 set -e
 
@@ -55,7 +55,11 @@ if [ "$(id -u)" != "0" ]; then
     exec "$REAL" "$@"
 fi
 
-# Root, with opt-out set? Honor it.
+# A foreground root gateway needs a same-UID CLI for the private socket.
+# Keep an explicit exec override authoritative, including an explicit 0.
+if [ "${HERMES_RUN_AS_ROOT:-}" = 1 ] && [ -z "${HERMES_DOCKER_EXEC_AS_ROOT:-}" ]; then
+    exec "$REAL" "$@"
+fi
 case "${HERMES_DOCKER_EXEC_AS_ROOT:-}" in
     1|true|TRUE|True|yes|YES|Yes)
         exec "$REAL" "$@"

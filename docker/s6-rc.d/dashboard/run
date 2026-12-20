@@ -22,6 +22,12 @@ esac
 # with-contenv repopulates HOME from /init as /root. Reset it before
 # dropping privileges so HOME-anchored state lands under /opt/data.
 export HOME=/opt/data
+if [ "${HERMES_RUN_AS_ROOT:-}" = 1 ] && [ -z "${HERMES_GATEWAY_LOCK_DIR:-}" ]; then
+    case "${XDG_STATE_HOME:-}" in
+        /*) ;;
+        *) export HERMES_GATEWAY_LOCK_DIR="$HERMES_HOME/.dashboard/gateway-locks" ;;
+    esac
+fi
 
 cd /opt/data
 

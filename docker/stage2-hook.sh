@@ -19,6 +19,10 @@ set -eu
 
 HERMES_HOME="${HERMES_HOME:-/opt/data}"
 INSTALL_DIR="/opt/hermes"
+cloud_root=false
+if [ "${HERMES_RUN_AS_ROOT:-}" = 1 ] && [ "$(id -u)" = 0 ]; then
+    cloud_root=true
+fi
 
 # Drop to hermes via s6-setuidgid, but skip it when already non-root.
 as_hermes() { [ "$(id -u)" = 0 ] || { "$@"; return; }; s6-setuidgid hermes "$@"; }
@@ -106,7 +110,15 @@ HERMES_GID="${HERMES_GID:-${PGID:-}}"
 
 if [ -n "${HERMES_UID:-}" ] && validate_uid_gid "$HERMES_UID" && [ "$HERMES_UID" != "$(id -u hermes)" ]; then
     echo "[stage2] Changing hermes UID to $HERMES_UID"
-    usermod -u "$HERMES_UID" hermes
+    if [ "$cloud_root" = true ]; then
+        # usermod -u itself walks the account's home. Never let it walk data binds.
+        account_home=$(getent passwd hermes | cut -d: -f6)
+        usermod -d /nonexistent hermes
+        usermod -u "$HERMES_UID" hermes
+        usermod -d "$account_home" hermes
+    else
+        usermod -u "$HERMES_UID" hermes
+    fi
 fi
 if [ -n "${HERMES_GID:-}" ] && validate_uid_gid "$HERMES_GID" && [ "$HERMES_GID" != "$(id -g hermes)" ]; then
     echo "[stage2] Changing hermes GID to $HERMES_GID"
@@ -225,6 +237,11 @@ tree_has_non_hermes_owner() {
     find "$target" \( ! -user hermes -o ! -group hermes \) -print -quit 2>/dev/null | grep -q .
 }
 
+if [ "$cloud_root" = true ]; then
+    # The foreground gateway checks its own UID against the home and socket.
+    # All ownership repairs in this mode are non-recursive and mount-aware.
+    "$INSTALL_DIR/.venv/bin/python" -I "$INSTALL_DIR/docker/cloud/root_home.py" "$HERMES_HOME"
+else
 needs_chown=false
 if [ "$(stat -c %u "$HERMES_HOME" 2>/dev/null)" != "$actual_hermes_uid" ]; then
     needs_chown=true
@@ -383,6 +400,7 @@ as_hermes mkdir -p \
     "$HERMES_HOME/home" \
     "$HERMES_HOME/pairing" \
     "$HERMES_HOME/platforms/pairing"
+fi
 
 # --- XDG_RUNTIME_DIR ---
 # 0700 as dbus requires. It lives in world-writable /tmp under a predictable name
@@ -447,6 +465,17 @@ seed_one() {
 seed_one "config.yaml" "cli-config.yaml.example"
 seed_one "SOUL.md" "docker/SOUL.md"
 
+if [ "$cloud_root" = true ] && [ -n "${HERMES_CLOUD_PROMPT_PRESET:-}" ]; then
+    as_hermes "$INSTALL_DIR/.venv/bin/python" "$INSTALL_DIR/docker/cloud/compose-entrypoint.py" \
+        --seed-only "$HERMES_CLOUD_PROMPT_PRESET"
+fi
+
+# sed -i must operate on the validated regular file, never replace the managed link.
+primary_env="$HERMES_HOME/.env"
+if [ "$cloud_root" = true ]; then
+    primary_env="$HERMES_HOME/.dashboard/.env"
+fi
+
 # --- Ensure a gateway api_server key exists (loopback control plane) ---
 # The gateway's aiohttp api_server refuses to start without a strong
 # API_SERVER_KEY (>=16 chars; startup guard in gateway/platforms/api_server.py).
@@ -473,7 +502,7 @@ seed_one "SOUL.md" "docker/SOUL.md"
 # a generated key written here would silently SHADOW the operator's env
 # key and 401 every client still using the supplied credential.
 if [ -n "${API_SERVER_KEY:-}" ]; then
-    if [ -f "$HERMES_HOME/.env" ] && grep -q '^API_SERVER_KEY=..*' "$HERMES_HOME/.env" 2>/dev/null; then
+    if [ -f "$primary_env" ] && grep -q '^API_SERVER_KEY=..*' "$primary_env" 2>/dev/null; then
         echo "[stage2] Warning: API_SERVER_KEY is set in both the container environment and $HERMES_HOME/.env — the .env value wins at runtime (loaded with override=True)"
     else
         # The env key is the effective key on this boot (no .env key wins
@@ -491,33 +520,33 @@ if [ -n "${API_SERVER_KEY:-}" ]; then
         # override=True and python-dotenv sets the empty string, which fails
         # the api_server's startup guard — the exact silent-cron-loss symptom
         # this hook exists to prevent. Drop it so the operator key wins.
-        if [ -f "$HERMES_HOME/.env" ] && ! refuse_symlinked_path "clean" "$HERMES_HOME/.env"; then
-            sed -i '/^API_SERVER_KEY=$/d' "$HERMES_HOME/.env" 2>/dev/null || true
+        if [ -f "$primary_env" ] && ! refuse_symlinked_path "clean" "$primary_env"; then
+            sed -i '/^API_SERVER_KEY=$/d' "$primary_env" 2>/dev/null || true
         fi
         echo "[stage2] API_SERVER_KEY provided via container environment — skipping generation"
     fi
-elif ! grep -q '^API_SERVER_KEY=..*' "$HERMES_HOME/.env" 2>/dev/null; then
-    if refuse_symlinked_path "append" "$HERMES_HOME/.env"; then
+elif ! grep -q '^API_SERVER_KEY=..*' "$primary_env" 2>/dev/null; then
+    if refuse_symlinked_path "append" "$primary_env"; then
         :
     else
-        if [ ! -f "$HERMES_HOME/.env" ]; then
+        if [ ! -f "$primary_env" ]; then
             # Create an empty, owner-only .env so the append below (and any
             # later runtime save_env_value writes) have a durable target.
             # Created under a restrictive umask so the file is 0600 from the
             # first instant — no touch→chmod window, and no dependence on a
             # silenced chmod succeeding. The chown/chmod block below still
             # re-tightens perms every boot.
-            (umask 077 && as_hermes touch "$HERMES_HOME/.env") 2>/dev/null || true
+            (umask 077 && as_hermes touch "$primary_env") 2>/dev/null || true
         fi
-        if [ -f "$HERMES_HOME/.env" ]; then
+        if [ -f "$primary_env" ]; then
             _gen_key=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
             if [ -n "$_gen_key" ]; then
                 # Drop an empty assignment line if the seed left one behind,
                 # then append the generated key. The append is guarded: on a
                 # read-only volume / full disk it must degrade to the warning
                 # below, not abort the whole stage2 hook under `set -e`.
-                sed -i '/^API_SERVER_KEY=$/d' "$HERMES_HOME/.env" 2>/dev/null || true
-                if printf 'API_SERVER_KEY=%s\n' "$_gen_key" >> "$HERMES_HOME/.env" 2>/dev/null; then
+                sed -i '/^API_SERVER_KEY=$/d' "$primary_env" 2>/dev/null || true
+                if printf 'API_SERVER_KEY=%s\n' "$_gen_key" >> "$primary_env" 2>/dev/null; then
                     echo "[stage2] Generated API_SERVER_KEY for the loopback gateway api_server"
                 else
                     echo "[stage2] Warning: could not write API_SERVER_KEY to $HERMES_HOME/.env (read-only volume?) — gateway api_server (cron fires) will be unavailable"
@@ -594,7 +623,7 @@ sync_routing_overrides() {
         fi
     done
 }
-sync_routing_overrides "$HERMES_HOME/.env"
+sync_routing_overrides "$primary_env"
 for _profile_dir in "$HERMES_HOME"/profiles/*/; do
     [ -d "$_profile_dir" ] || continue
     sync_routing_overrides "${_profile_dir}.env"
@@ -604,12 +633,12 @@ unset _profile_dir _file _name _value _managed _line _rest _rc
 # .env holds API keys and secrets — restrict to owner-only access. Applied
 # unconditionally (not only on first-seed) so a host-mounted .env that was
 # created with a permissive umask gets tightened on every container start.
-if [ -f "$HERMES_HOME/.env" ]; then
-    if refuse_symlinked_path "chown/chmod" "$HERMES_HOME/.env"; then
+if [ -f "$primary_env" ]; then
+    if refuse_symlinked_path "chown/chmod" "$primary_env"; then
         :
     else
-        chown hermes:hermes "$HERMES_HOME/.env" 2>/dev/null || true
-        chmod 600 "$HERMES_HOME/.env" 2>/dev/null || true
+        chown hermes:hermes "$primary_env" 2>/dev/null || true
+        chmod 600 "$primary_env" 2>/dev/null || true
     fi
 fi
 

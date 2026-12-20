@@ -3,10 +3,10 @@
 import os
 import sys
 
-from hermes_cli.config import atomic_config_write, get_config_path, require_readable_config_before_write
-
 
 def seed_prompt_preset(preset):
+    from hermes_cli.config import atomic_config_write, get_config_path, require_readable_config_before_write
+
     path = get_config_path()
     config = require_readable_config_before_write(path)
     agent = config.setdefault("agent", {})
@@ -16,6 +16,13 @@ def seed_prompt_preset(preset):
 
 
 if __name__ == "__main__":
-    seed_prompt_preset(sys.argv[1])
+    if sys.argv[1] == "--seed-only":
+        seed_prompt_preset(sys.argv[2])
+        sys.exit(0)
+    if os.environ.get("HERMES_RUN_AS_ROOT") == "1" and os.getuid() == 0:
+        # Wait for stage2 to validate the volume and prepare the Dashboard writer.
+        os.environ["HERMES_CLOUD_PROMPT_PRESET"] = sys.argv[1]
+    else:
+        seed_prompt_preset(sys.argv[1])
     upstream = "/opt/hermes/docker/entrypoint-dispatch.sh"
     os.execv(upstream, [upstream, *sys.argv[2:]])

@@ -2,13 +2,23 @@
 
 Build from the repository root with `docker build -f docker/cloud/Dockerfile -t hermes-cloud:v0.23.5-candidate .`. The build runs the offline Gemini stream regression. When merging a stable tag, update the base tag and manifest digest together. The fork ships optional per-profile Chinese prompt wording, a named CPA generateContent provider and a Python 3.11 tool environment. Use `python3.11 -m pip` for tools.
 
-Use `gateway run --no-supervise` with `HERMES_RUN_AS_ROOT=1` and `HERMES_GATEWAY_NO_SUPERVISE=1` for a foreground root gateway. Profile supervisors continue to run as the upstream service user. Docker exec uses the upstream CLI shim; use `HERMES_DOCKER_EXEC_AS_ROOT=1` for an administrative CLI command. Supply provider URLs and key references through the mounted profile. No credentials belong in this repository.
+Use `gateway run --no-supervise` with `HERMES_RUN_AS_ROOT=1` and `HERMES_GATEWAY_NO_SUPERVISE=1` for a foreground root gateway. Profile supervisors and the Dashboard continue to run as the upstream service user. In this mode a root caller of the Docker CLI shim keeps the gateway UID by default. An explicit `HERMES_DOCKER_EXEC_AS_ROOT=0` still drops privileges. Supply provider URLs and key references through the mounted profile. No credentials belong in this repository.
 
-In root mode the foreground gateway and administrative CLI use `/root/.local/state/hermes/gateway-locks` by default. The Dashboard keeps its own locks under `/opt/data`. Both still use the same profile and workspace. An explicit `HERMES_GATEWAY_LOCK_DIR` or absolute `XDG_STATE_HOME` takes precedence. Keep custom lock locations separate for different OS users.
+In root mode the foreground gateway and administrative CLI use `/root/.local/state/hermes/gateway-locks` by default. The Dashboard keeps its own locks in `/opt/data/.dashboard/gateway-locks`. Both use the same profile and workspace. An explicit `HERMES_GATEWAY_LOCK_DIR` or absolute `XDG_STATE_HOME` takes precedence. Keep custom lock locations separate for different OS users.
 
 The optional private service image adds the existing batch web app and tunnel startup definitions. To build it, pass the private directory containing just those two s6 service directories as the Docker build context, with `-f docker/cloud/Dockerfile.services`. Its services require the existing deployment mounts at runtime. Use the core cloud image for isolated root and relay smoke tests.
 
 For an upgrade rehearsal use a separate data directory, a temporary writable project mount and a private API gateway. Validate UID and file operations through a gateway turn. For the Gemini regression check six read_file calls in one assistant turn and compare all six returned file contents. Verify a tool round trip on Anthropic too. Exercise a consistent database copy before any production cutover.
+
+## 容器内 root 模式
+
+仅在以 root 启动并显式设置 `HERMES_RUN_AS_ROOT=1` 时启用。启动阶段将数据卷顶层设为 `root:hermes 0750`，保留官方的控制套接字、属主和对端 UID 校验。不要用 `HERMES_HOME_MODE` 覆盖这一权限。只为服务所需的路径设置权限，不递归修改工作区或业务挂载。若受管文件指向其他挂载、非预期链接或硬链接，启动会报错并停止。
+
+首次使用前先停掉同一数据卷的写入进程并备份完整目录，包含隐藏文件、链接和权限信息。启动脚本把 `config.yaml`、`.env`、`spawn-ledger.json` 移到数据卷内的 `.dashboard/` 私有目录，并在原路径建立相对软链接。这样 Dashboard 可以原子保存，数据卷顶层仍只允许 root 写入。Compose 预设会在目录准备好之后写入。配置和凭证能影响 root 网关执行的内容，请将 Dashboard 访问权限限定给可信管理员。
+
+`state.db` 和 `shared-state.db` 保留原路径。启动时按需创建缺失的数据库和 WAL 辅助文件，保留已有文件内容。配置快照目录继承 `hermes` 组，旧版 root 写入的标准 `config.yaml.good.<时间>` 快照允许该组读取。需要回滚时，停止新容器，恢复升级前的数据卷备份，再用原镜像启动。恢复备份前单独保存切换后的新增数据。
+
+在 Linux Docker 主机上用 root 执行 `python3 docker/cloud/check_root_restart.py <镜像名>`。测试使用独立的临时目录、关闭外网的容器和回环模拟模型。首次启动和两次重启都会检查真实 CLI、Dashboard 静态资源与接口、配置与凭证写入、历史会话以及读写和只读挂载的属主与权限。测试不启用私有批处理网页和隧道。
 
 ## 旧云端工作区
 
