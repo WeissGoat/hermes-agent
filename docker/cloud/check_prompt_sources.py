@@ -1,4 +1,4 @@
-"""Fingerprint the *official image's* prompts whose behavioral rules changed in v0.23.5."""
+"""Fingerprint the *official image's* prompts whose behavioral rules changed in v1.0.8."""
 from hashlib import sha256
 import json
 import os
@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 
-# Captured from nousresearch/hermes-agent:v0.23.5. These values fingerprint
+# Captured from nousresearch/hermes-agent:v1.0.8. These values fingerprint
 # rendered inputs, so harmless source formatting or comments don't trigger a review.
 REVIEWED = {
     "identity and help": "d21ae0fcc1350de7b86a464ce9b360a734eadc09b42f18d6ed0192c122a49c41",

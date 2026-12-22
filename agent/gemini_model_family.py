@@ -11,16 +11,22 @@ import re
 from typing import Any, Optional
 
 from agent.reasoning_effort import (
+    GEMINI4_THINKING_LEVELS,
     bare_gemini_model_id,
     clamp_effort,
-    gemini4_thinking_levels,
 )
 
 # Published max output-token ceiling shared by every current Gemini text model; used
 # for max_tokens=None because the native API's low internal default truncates output.
 GEMINI_DEFAULT_MAX_OUTPUT_TOKENS = 65535
 
-_HIGH_EFFORTS = {"high", "xhigh", "max", "ultra"}
+_HIGH_EFFORTS = {"high", "xhigh", "max", "ultra", "persistent"}
+
+# Post-Gemini-4 launches that drop the "-4" generation digit from the canonical model id.
+_UNVERSIONED_GEMINI4_MODELS: tuple[str, ...] = ("gemini-helium",)
+# Gemini 4+ models whose thinkingLevel floor is "minimal" (Argon/Carbon/Hydrogen/Neon 400 on it).
+_GEMINI4_MINIMAL_MODELS: tuple[str, ...] = ("gemini-helium", "gemini-4-helium")
+_GEMINI4_MINIMAL_THINKING_LEVELS: tuple[str, ...] = ("minimal", *GEMINI4_THINKING_LEVELS)
 
 # (camelCase key, snake_case alias, accepted types, normalizer)
 _THINKING_KEYS = (
@@ -31,19 +37,20 @@ _THINKING_KEYS = (
 
 
 def gemini_version(model: str) -> tuple[int, int]:
-    """(major, minor) of a Gemini model id: ``gemini-4-argon`` -> (4, 0), ``google/gemini-3.8-flash`` ->
-    (3, 8); (0, 0) for non-Gemini and unversioned ids (``gemini-flash-latest``, ``gemini-exp-1206``)."""
-    match = re.match(r"gemini-(\d+)(?:\.(\d+))?", bare_gemini_model_id(model).lower())
+    """(major, minor) of a Gemini model id: ``gemini-4-argon`` and unversioned Gemini 4+ ids such as
+    ``gemini-helium`` -> (4, 0), ``google/gemini-3.8-flash`` -> (3, 8); (0, 0) for non-Gemini and
+    legacy/moving unversioned ids (``gemini-flash-latest``, ``gemini-exp-1206``)."""
+    bare = bare_gemini_model_id(model).lower()
+    if bare.startswith(_UNVERSIONED_GEMINI4_MODELS):
+        return (4, 0)
+    match = re.match(r"gemini-(\d+)(?:\.(\d+))?", bare)
     return (int(match.group(1)), int(match.group(2) or 0)) if match else (0, 0)
 
 
 def gemini_requires_tool_call_ids(model: str) -> bool:
-    """Gemini 3+ pairs tool calls by ID and accepts images in functionResponse.parts."""
-    if gemini_version(model) >= (3, 0):
-        return True
-    # The Gemini 4 capability table also knows unnumbered relay IDs such as
-    # gemini-helium. Keep the request ID and unrelated version policies intact.
-    return bool(gemini4_thinking_levels(bare_gemini_model_id(model).lower()))
+    """Gemini 3+ needs explicit functionCall/functionResponse ids so replayed parallel tool calls
+    pair with their responses; 2.x rejects the field."""
+    return gemini_version(model) >= (3, 0)
 
 
 def gemini_uses_thinking_level(model: str) -> bool:
@@ -105,15 +112,20 @@ def build_gemini_thinking_config(model: str, reasoning_config: dict | None) -> d
     """Translate Hermes/OpenRouter-style reasoning config to Gemini thinkingConfig."""
     if not isinstance(reasoning_config, dict):
         return None
-    normalized_model = (model or "").strip().lower().removeprefix("google/")
+    normalized_model = bare_gemini_model_id(model).lower()
     # Gemini-only; Gemma/PaLM on the same provider 400 on the field even as ``{"includeThoughts": False}``. (#17426)
     if not normalized_model.startswith("gemini"):
         return None
     effort = str(reasoning_config.get("effort", "medium") or "medium").strip().lower()
-    if levels := gemini4_thinking_levels(normalized_model):
-        # Gemini 4 always thinks: a disable request gets the floor level with thoughts hidden.
+    if gemini_version(normalized_model) >= (4, 0):
+        # Gemini 4+ always thinks: a disable request gets the floor level with thoughts hidden.
+        levels = (
+            _GEMINI4_MINIMAL_THINKING_LEVELS
+            if normalized_model.startswith(_GEMINI4_MINIMAL_MODELS)
+            else GEMINI4_THINKING_LEVELS
+        )
         disabled = reasoning_config.get("enabled") is False or effort == "none"
-        level = "low" if disabled else clamp_effort(effort, levels)
+        level = levels[0] if disabled else clamp_effort(effort, levels)
         return {"includeThoughts": not disabled, "thinkingLevel": level if level in levels else "medium"}
     if reasoning_config.get("enabled") is False or effort == "none":
         config: dict[str, Any] = {"includeThoughts": False}
@@ -126,7 +138,7 @@ def build_gemini_thinking_config(model: str, reasoning_config: dict | None) -> d
     # Gemini 2.5 takes thinkingBudget; don't guess one from coarse effort levels.
     if normalized_model.startswith("gemini-2.5-"):
         return thinking_config
-    if effort not in {"minimal", "low", "medium", "high", "xhigh", "max", "ultra"}:
+    if effort not in {"minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}:
         effort = "medium"
     if gemini_uses_thinking_level(normalized_model):
         if "pro" in normalized_model:

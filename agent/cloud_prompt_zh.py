@@ -45,12 +45,12 @@ WORDING = {
         "下方工作区信息是会话开始时的快照，依赖它之前应重新运行 `git status` 或 `git branch`。回答简明，开头直接给出改动或答案。"
     ),
     "coding.edit_patch": (
-        "- 编辑格式：新文件用 `write_file`。编辑现有代码，包括单文件修改，都用 `patch` 的 `mode='patch'`（V4A 差异格式）。"
+        "- 编辑格式：新文件用 `write_file`。编辑现有代码，包括单文件修改，都将 V4A 差异写进 `patch` 工具的 `patch` 参数。"
         "这是你最能可靠处理的编辑格式。"
     ),
     "coding.edit_replace": (
-        "- 编辑格式：新文件用 `write_file`。编辑现有代码时优先用 `patch` 的 `mode='replace'`，匹配并替换唯一片段。"
-        "只有确实同时涉及多个文件时才用 `mode='patch'`（V4A）。"
+        "- 编辑格式：新文件用 `write_file`。编辑现有代码时优先用 `patch` 的 `old_string` 和 `new_string`，匹配并替换唯一片段。"
+        "只有确实同时涉及多个文件时才在 `patch` 参数中传入 V4A 差异。"
     ),
     "coding.operator": "操作者在配置中提供的说明：\n{instructions}",
     "identity.default": (
@@ -147,12 +147,14 @@ WORDING = {
         " 当前是桌面聊天旁边的内嵌终端。用户可以选中输出（macOS 按住 Option 拖动，其他系统按住 Shift 拖动），再按 Cmd/Ctrl+L 将所选内容送入聊天输入框。"
     ),
     "desktop.hint": (
-        "你在桌面图形聊天界面中回复。支持完整的 GitHub 风格 Markdown，包括表格、代码高亮、$...$ 公式、任务列表和提示框。"
+        "在桌面、网页或移动端聊天中回复。协助设置时，先给出一个简单的下一步。仅在必要或用户要求时解释内部细节。支持完整的 GitHub 风格 Markdown，包括表格、代码高亮、$...$ 公式、任务列表和提示框。"
         "交付任何本地文件时写 MEDIA:/absolute/path/to/file。图片、音频和视频内嵌显示，其余文件显示带下载和预览按钮的卡片。"
         "远程图片用 ![alt](url)；本地 Markdown 图片会被拦截，本地图片只能用 MEDIA:。\n"
+        "网页、应用、原型或游戏应写成样式自带的独立 HTML 文件。用 desktop_preview(action=\"open\", url=\"/abs/path.html\") "
+        "在对话旁边的预览窗格打开，不在聊天里重绘。用户要查看之前生成的文件时，直接按原样打开。"
         "要在对话内展示组件或图表，先写 HTML 文件，再单独一行输出 ::preview{file=\"path.html\"}。插件也可注册 ::name{...} 指令。"
         "预览框会在你的样式之前注入应用实时主题：var(--foreground)、var(--muted-foreground)、var(--accent)、var(--border)、"
-        "var(--card)，以及应用字体、零边距和透明背景。用这些变量取色，沿用字体、背景和边距；仅独立页面（如原型、海报或游戏）覆盖这些设置。"
+        "var(--card)，以及应用字体、零边距和透明背景。用这些变量取色，沿用字体、背景和边距。"
         "预览框随聊天栏宽度伸缩，最宽 960px，高度实时适应内容，最高 1200px。用流式左对齐布局，避免居中外框。"
         "图表按预览框当前宽度绘制，尺寸变化时重绘。可点击元素的 data-hermes-send=\"prompt\" 或 window.hermes.send(\"prompt\") "
         "会把该提示作为隐藏的用户消息送回；收到后直接更新组件文件，无须用文字说明。"
@@ -237,8 +239,8 @@ REVIEWED = {
         "7654ad6d0adad49bf43007fd7fa263f8c9982ad6bea3598c7e66eb4aa3307425",
         "bb0cb10faba05570bb54ca04377d6abce89fa622961dfb8d701595e3d5a1533c",
     ),
-    "coding.edit_patch": ("1b8427582c5898481c34563d6e019fe87574670943ad58dbcbb40380ddece7ac",),
-    "coding.edit_replace": ("0e00469b1d10b78570906b8360ef9d602a9f6fcaadd86db74284ccd3d071e20f",),
+    "coding.edit_patch": ("7743e99b814425542aab20a369abd0885a35b6562bd8407b69eeb3da60d2f828",),
+    "coding.edit_replace": ("a9f3edf8ce2e70951d03b35d99d0b0fb22d8be91223690fbae92cdfcb41599f7",),
     "coding.operator": ("3804b3115dda20c10cc6e02bfc1592b87f74040123794a9985b7c72aa5b1c84e",),
     "coding.workspace_heading": ("e87a6acd575f12dcddd39bfc27ade92f88caa6ed5fee229fc673ccbfdb0ef4b0",),
     "delegate.brief": ("e94246d37c32dfc92faa248efd31d1f372149e0b08294de91c9e3aff814dfdb2",),
@@ -250,7 +252,7 @@ REVIEWED = {
     "delegate.orchestrator": ("57fdd5fff34b0b1b2957c1e2afd6665eee444229a8b839391527542a5a54edee",),
     "delegate.role": ("a4c75295e9fe05c43d0d9913e3d7e19fe7daa2b727a79be611d3d7f4dd9437a5",),
     "delegate.workspace": ("73957ef815bfc0cbe787aa40df86cc9fa843b8d2bb471b4797a4627d2c5f1d7f",),
-    "desktop.hint": ("efde4877988899d13a56e4cd46c446937d6e0bbbac0e5124225e414130ac4843",),
+    "desktop.hint": ("4222c4ca6bf6d1999c216e46d10523196d780513940e5ee462b3f30437d35290",),
     "help.docs_only": ("a3cdbd186dac131e8580ec5cc5b8463e7346213cb8a83e9379bf2dc64914b0bb",),
     "help.with_skill": ("d73c1157c538e496c1de7e043555d08d589209c830bc9ea267921bd32df55ffe",),
     "history.direct": ("04559d0edd7bc9d77d525665844aaa9641608be2aeea50a806bd584d4f7e890b",),

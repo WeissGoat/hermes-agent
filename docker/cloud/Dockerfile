@@ -1,6 +1,6 @@
-FROM nousresearch/hermes-agent:v0.23.5@sha256:bc79a80fc9cb97521f4380c5d5b2ad88e2469e50fc1d5027339bbb42cc206854
+FROM nousresearch/hermes-agent:v1.0.8@sha256:9e2becbb852d515be0261ae813bffbfc5bd0389446e90e7518f93b4d58be90a0
 COPY --chmod=0755 docker/main-wrapper.sh /opt/hermes/docker/main-wrapper.sh
-COPY --chmod=0644 plugins/model-providers/google/__init__.py plugins/model-providers/google/relay.py /opt/hermes/plugins/model-providers/google/
+COPY plugins/model-providers/cpa-gemini/ /opt/hermes/plugins/model-providers/cpa-gemini/
 COPY --chmod=0644 hermes_cli/runtime_provider_custom.py /opt/hermes/hermes_cli/
 COPY --chmod=0644 gateway/outbound/send.py /opt/hermes/gateway/outbound/
 COPY --chmod=0644 agent/status_output.py /opt/hermes/agent/
@@ -27,14 +27,9 @@ RUN --network=none --mount=type=bind,source=docker/cloud,target=/review/docker/c
     /opt/hermes/.venv/bin/python -B /review/docker/cloud/prompt_inventory.py --official /opt/hermes \
         > /opt/hermes/docker/cloud/prompt-review.txt && cat /opt/hermes/docker/cloud/prompt-review.txt
 COPY --chmod=0644 agent/system_prompt.py agent/prompt_builder.py agent/prompt_replacements.py agent/cloud_prompt_zh.py agent/agent_init.py agent/surface_switch.py agent/coding_context.py /opt/hermes/agent/
-COPY --chmod=0644 tools/delegate_tool.py tools/delegate_tool_progress.py tools/delegate_tool_child_run.py /opt/hermes/tools/
+COPY --chmod=0644 agent/subagents/spawn.py agent/subagents/config.py agent/subagents/progress.py agent/subagents/child_run.py /opt/hermes/agent/subagents/
 COPY --chmod=0644 hermes_cli/config_defaults.py /opt/hermes/hermes_cli/
-COPY --chmod=0644 agent/gemini_model_family.py agent/reasoning_effort.py /opt/hermes/agent/
 COPY --chmod=0644 docker/cloud/smoke.py docker/cloud/review_translations.py /opt/hermes/docker/cloud/
-RUN --network=none --mount=type=tmpfs,target=/opt/data \
-    /opt/hermes/.venv/bin/python -B /opt/hermes/docker/cloud/review_translations.py \
-        >> /opt/hermes/docker/cloud/prompt-review.txt && cat /opt/hermes/docker/cloud/prompt-review.txt && \
-    /opt/hermes/.venv/bin/python /opt/hermes/docker/cloud/smoke.py
 COPY --chmod=0644 agent/image_routing.py agent/vision_message_prep.py /opt/hermes/agent/
 COPY --chmod=0644 tools/vision_tools.py /opt/hermes/tools/
 COPY --chmod=0644 tui_gateway/prompt_turn.py /opt/hermes/tui_gateway/
@@ -54,6 +49,10 @@ COPY --chmod=0644 hermes_cli/model_switch_providers.py hermes_cli/models.py herm
 COPY --chmod=0644 plugins/platforms/telegram/adapter.py /opt/hermes/plugins/platforms/telegram/
 COPY --chmod=0644 locales/en.yaml locales/zh.yaml locales/zh-hant.yaml /opt/hermes/locales/
 COPY --chmod=0644 agent/auxiliary_client.py /opt/hermes/agent/
+RUN --network=none --mount=type=tmpfs,target=/opt/data \
+    /opt/hermes/.venv/bin/python -B /opt/hermes/docker/cloud/review_translations.py \
+        >> /opt/hermes/docker/cloud/prompt-review.txt && cat /opt/hermes/docker/cloud/prompt-review.txt && \
+    /opt/hermes/.venv/bin/python /opt/hermes/docker/cloud/smoke.py
 # Exercise both runtime identities without persisting locks in the image.
 RUN --network=none --mount=type=tmpfs,target=/opt/data --mount=type=tmpfs,target=/root \
     --mount=type=bind,source=docker/cloud/check_gateway_locks.py,target=/opt/hermes/check_gateway_locks.py \

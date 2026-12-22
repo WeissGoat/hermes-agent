@@ -38,7 +38,7 @@ def _main_prompts(root, work, settings):
         ):
             stack.enter_context(patch.object(sp, name, return_value=value))
         stack.enter_context(patch.object(pb, "build_environment_hints", return_value="fixture"))
-        stack.enter_context(patch("tools.env_probe.get_environment_probe_line", return_value="Python toolchain: example"))
+        stack.enter_context(patch("agent.environment_probe.get_environment_probe_line", return_value="Python toolchain: example"))
         with patch.object(sp, "_active_profile_name", return_value="default"):
             sp.build_system_prompt_parts(agent)
         with patch.object(sp, "_active_profile_name", return_value="sample"):
@@ -52,7 +52,7 @@ def _main_prompts(root, work, settings):
 
 def _variants_and_children(work):
     from agent import coding_context as cc, prompt_builder as pb
-    from tools.delegate_tool_progress import _build_child_system_prompt, child_task_message
+    from agent.subagents.progress import _build_child_system_prompt, child_task_message
 
     for notes, profile in ((True, True), (False, True), (True, False)):
         for write in (True, False):

@@ -1,6 +1,14 @@
 # Cloud image
 
-Build from the repository root with `docker build -f docker/cloud/Dockerfile -t hermes-cloud:v0.23.5-candidate .`. The build runs the offline Gemini stream regression. When merging a stable tag, update the base tag and manifest digest together. The fork ships optional per-profile Chinese prompt wording, a named CPA generateContent provider and a Python 3.11 tool environment. Use `python3.11 -m pip` for tools.
+Build from the repository root with `docker build -f docker/cloud/Dockerfile -t hermes-cloud:v1.0.8-candidate .`. The build runs the offline Gemini stream regression. When merging a stable tag, update the base tag and manifest digest together. The fork ships optional per-profile Chinese prompt wording, a named CPA generateContent provider and a Python 3.11 tool environment. Use `python3.11 -m pip` for tools.
+
+## Upgrading from v0.23.5
+
+Keep a consistent backup of each profile before first boot. Opening a v33 session database in v1.0.8 migrates it to v35. Rehearse the upgrade with copies of both profiles and keep Telegram polling, cron, and external services offline. For rollback, restore each backup together with the previous image.
+
+The bundled `cpa-gemini` relay has its own native Gemini transport. Its [source and revision](../../plugins/model-providers/cpa-gemini/README.md) track the upstream Google plugin separately. For future upgrades, review both revisions and rerun the stream, media and model picker tests.
+
+## Runtime
 
 Use `gateway run --no-supervise` with `HERMES_RUN_AS_ROOT=1` and `HERMES_GATEWAY_NO_SUPERVISE=1` for a foreground root gateway. Profile supervisors and the Dashboard continue to run as the upstream service user. In this mode a root caller of the Docker CLI shim keeps the gateway UID by default. An explicit `HERMES_DOCKER_EXEC_AS_ROOT=0` still drops privileges. Supply provider URLs and key references through the mounted profile. No credentials belong in this repository.
 
@@ -67,7 +75,7 @@ agent:
 
 新会话按当前 profile 取值，委派到另一 profile 时取该子 profile 的配置。恢复旧会话会复用已保存的提示词。自写 `SOUL.md` 优先，只有回退身份及内容等于官方默认模板的 `SOUL.md` 可使用 `identity.default`。项目文件、技能条目、用户消息、工具定义和探测到的值按原文传递。`delegate.brief` 只控制首条用户消息中包住父任务上下文的标签。`platform_hints.<平台>.replace/append` 在平台预设之后生效。
 
-`cloud-zh` 以镜像所固定的官方版本为翻译来源。身份介绍沿用中性称呼，各项操作要求、工具名、文档地址、注入位置与触发条件跟随该版本。比如 v0.23.5 的记忆说明优先把任务专属知识存进技能，两个记忆目标共用容量和写入原则。只有直接提供 `session_search` 的会话才有专门的历史搜索说明。旧候选额外添加的 `history.deferred` 已撤销。旧自定义模板中的 `{self_help}` 和 `{profile_note}` 仍可读取，现展开为空。
+`cloud-zh` 以镜像所固定的官方版本为翻译来源。身份介绍沿用中性称呼，各项操作要求、工具名、文档地址、注入位置与触发条件跟随该版本。比如 v1.0.8 的记忆说明优先把任务专属知识存进技能，两个记忆目标共用容量和写入原则。只有直接提供 `session_search` 的会话才有专门的历史搜索说明。旧候选额外添加的 `history.deferred` 已撤销。旧自定义模板中的 `{self_help}` 和 `{profile_note}` 仍可读取，现展开为空。
 
 ### 合并上游后检查中文提示词
 

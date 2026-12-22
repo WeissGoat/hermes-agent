@@ -48,7 +48,7 @@ def interactive_prompt(tmp_path, monkeypatch):
 
 
 def test_oneshot_delegation_budget_charges_total_children_then_refuses(oneshot, monkeypatch):
-    from tools import delegate_tool
+    from agent.subagents import spawn as delegate_tool
 
     monkeypatch.setattr(delegate_tool, "_get_oneshot_max_children", lambda: 2)
     parent = type("P", (), {})()
@@ -63,7 +63,7 @@ def test_oneshot_delegation_budget_charges_total_children_then_refuses(oneshot, 
 
 def test_oneshot_budget_exempts_only_matching_launch_skills(tmp_path, monkeypatch):
     from gateway.session_policy import build_policy, policy_scope
-    from tools import delegate_tool, delegate_tool_config
+    from agent.subagents import spawn as delegate_tool, config as delegate_tool_config
 
     config = {"oneshot_max_children": 2, "oneshot_unlimited_skills": ["visual-review"]}
     monkeypatch.setattr(delegate_tool_config, "_load_config", lambda: config)
@@ -85,7 +85,7 @@ def test_oneshot_budget_exempts_only_matching_launch_skills(tmp_path, monkeypatc
 
 
 def test_oneshot_budget_without_launch_policy_obeys_profile(oneshot, monkeypatch):
-    from tools import delegate_tool_config
+    from agent.subagents import config as delegate_tool_config
 
     config = {"oneshot_max_children": 7, "oneshot_unlimited_skills": ["visual-review"]}
     monkeypatch.setattr(delegate_tool_config, "_load_config", lambda: config)

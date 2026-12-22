@@ -9,7 +9,7 @@ BASELINE = Path(__file__).with_name("prompt_sources.json")
 # Also watch new prompt modules and platform hints. Exclude translation data and the selector itself.
 MODULES = (
     "agent/*prompt*.py", "agent/coding_context.py", "agent/oneshot_footprint.py",
-    "tools/delegate_tool_progress.py", "tools/env_probe.py", "plugins/platforms/*/adapter_hint.py",
+    "agent/subagents/progress.py", "agent/environment_probe.py", "plugins/platforms/*/adapter_hint.py",
 )
 SKIP = {"cloud_prompt_zh.py", "prompt_replacements.py", "prompt_refresh.py", "local_prompt_progress.py"}
 

@@ -7,7 +7,7 @@ import pytest
 from agent import prompt_builder as pb, prompt_replacements as wording, system_prompt as sp
 from agent.coding_context import WORKSPACE_BLOCK_HEADER
 from agent.surface_switch import runtime_host_value, split_runtime_boundary
-from tools.delegate_tool_progress import _build_child_system_prompt, child_task_message
+from agent.subagents.progress import _build_child_system_prompt, child_task_message
 
 
 def test_opt_in_overrides_and_custom_soul():

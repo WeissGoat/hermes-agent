@@ -1,7 +1,7 @@
 # Overlay for the existing cloud Compose project. Inspect with "docker compose config".
 services:
   hermes:
-    image: hermes-cloud-services:v0.23.5-candidate
+    image: hermes-cloud-services:v1.0.8-candidate
     build: !reset null
     entrypoint: ["/opt/hermes/.venv/bin/python", "/opt/hermes/docker/cloud/compose-entrypoint.py", "cloud-zh"]
     environment:

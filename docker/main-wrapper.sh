@@ -24,12 +24,29 @@ if [ -z "${HERMES_MAIN_WRAPPER_ENV_READY:-}" ] && \
    [ -z "${HERMES_HOME:-}" ] && \
    [ -x /command/with-contenv ]; then
     export HERMES_MAIN_WRAPPER_ENV_READY=1
-    exec /command/with-contenv sh "$0" "$@"
+    exec /command/with-contenv /bin/sh "$0" "$@"
 fi
 unset HERMES_MAIN_WRAPPER_ENV_READY
 
+# This wrapper starts as root: resolve its own commands from system directories
+# only. The CMD gets the inherited PATH with the hermes user's ~/.local/bin
+# back after the venv bin and resolves its command name after the drop.
+hermes_path=":${PATH:-/opt/hermes/bin:/opt/hermes/.venv/bin:/usr/local/bin:/usr/bin:/bin}:"
+case "$hermes_path" in
+    *:/opt/data/.local/bin:*) ;;
+    *:/opt/hermes/.venv/bin:*)
+        hermes_path="${hermes_path%%:/opt/hermes/.venv/bin:*}:/opt/hermes/.venv/bin:/opt/data/.local/bin:${hermes_path#*:/opt/hermes/.venv/bin:}" ;;
+    *) hermes_path=":/opt/data/.local/bin$hermes_path" ;;
+esac
+hermes_path="${hermes_path#:}"
+hermes_path="${hermes_path%:}"
+PATH=/command:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+# After the drop, /bin/sh runs the CMD argv as given (env alone would read a
+# leading word containing "=" as one more variable).
 drop() {
-    if [ "$(id -u)" = 0 ]; then
+    if [ "$(/usr/bin/id -u)" = 0 ]; then
         if [ "${HERMES_RUN_AS_ROOT:-}" = 1 ]; then
             # The CLI shim would otherwise drop privileges a second time.
             export HERMES_DOCKER_EXEC_AS_ROOT=1
@@ -41,9 +58,10 @@ drop() {
                 *) export HERMES_GATEWAY_LOCK_DIR="${HERMES_GATEWAY_LOCK_DIR:-/root/.local/state/hermes/gateway-locks}" ;;
             esac
         else
-            set -- s6-setuidgid hermes "$@"
+            exec /command/s6-setuidgid hermes /usr/bin/env PATH="$hermes_path" /bin/sh -c 'exec "$@"' sh "$@"
         fi
     fi
+    PATH="$hermes_path"
     exec "$@"
 }
 
@@ -54,8 +72,8 @@ drop() {
 # baked image dirs (owned by the hermes build UID) are unwritable, so fail
 # fast here with actionable guidance rather than crashing on `cd`/EACCES
 # further down. See stage2-hook.sh for the full rationale.
-cur_uid="$(id -u)"
-if [ "$cur_uid" != 0 ] && [ "$cur_uid" != "$(id -u hermes)" ]; then
+cur_uid="$(/usr/bin/id -u)"
+if [ "$cur_uid" != 0 ] && [ "$cur_uid" != "$(/usr/bin/id -u hermes)" ]; then
     cat >&2 <<EOF
 [hermes] ERROR: container started with --user $cur_uid (an arbitrary, non-hermes UID) — not supported.
 
@@ -103,7 +121,9 @@ fi
 case "$1" in
     -*) ;;
     *)
-        if command -v "$1" >/dev/null 2>&1; then
+        # Look the name up in the PATH the CMD will run with (a lookup only;
+        # nothing found here runs before the drop).
+        if (PATH="$hermes_path"; command -v "$1") >/dev/null 2>&1; then
             # Bare executable — pass through directly.
             drop "$@"
         fi

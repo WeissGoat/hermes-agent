@@ -6,7 +6,7 @@ sys.path.insert(0, "/opt/hermes")
 from providers import get_provider_profile
 
 profile = get_provider_profile("custom:cpa-gemini")
-from plugins.model_providers.google.native_adapter import GeminiNativeClient, build_gemini_request, translate_stream_event
+from plugins.model_providers.cpa_gemini.native_adapter import GeminiNativeClient, build_gemini_request, translate_stream_event
 assert profile.name == "cpa-gemini"
 with profile.create_client(base_url="http://localhost/v1beta", api_key="test") as client:
     assert isinstance(client, GeminiNativeClient)

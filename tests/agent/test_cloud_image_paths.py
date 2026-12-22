@@ -50,7 +50,7 @@ def test_explicit_inspection_respects_model_and_protocol(route, api_mode, vision
 
 
 def test_child_inline_image_is_referenced_by_path(tmp_path, monkeypatch):
-    from tools.delegate_tool import _build_child_goal_message
+    from agent.subagents.child_run import _build_child_goal_message
     monkeypatch.setattr("gateway.platforms.base.get_image_cache_dir", lambda: tmp_path)
     monkeypatch.setattr("agent.image_routing.decide_image_input_mode", lambda *a, **kw: "path")
     data = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABh6FO1AAAAABJRU5ErkJggg==")
