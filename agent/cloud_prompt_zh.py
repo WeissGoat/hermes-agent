@@ -1,4 +1,4 @@
-"""Chinese wording of v0.23.5 renderer-owned text. Slot names are profile config keys."""
+"""Chinese wording of reviewed renderer-owned text. Slot names are profile config keys."""
 
 BOUNDARY_ZH = ("# 运行环境", "<!-- 运行环境结束 -->")
 
@@ -20,6 +20,22 @@ _MEMORY_POLICY = (
 SKILL_REPAIR = "技能有问题时，用 skill_manage(action='patch') 修正。\n"
 
 WORDING = {
+    "runtime.windows_user": (
+        "Windows 的主机名和用户名可能不同。构造 C:\\Users\\<user>\\ 下的路径时，请使用上方的 "
+        "User home directory，勿使用 hostname 或 uname 返回的主机名。"
+    ),
+    "runtime.windows_bash": (
+        "这台 Windows 主机的 `terminal` 工具通过 bash（Git Bash / MSYS）执行命令。请用 POSIX 语法，"
+        "例如 `ls`、`$HOME`、`&&`、`|` 和单引号字符串。避免使用 PowerShell 或 cmd.exe 语法。"
+        "将 PowerShell 的 `Get-ChildItem`、`$env:FOO`、`Select-String` 分别写成 `ls`、`$FOO`、`grep`。\n"
+        "bash 内置命令能使用 `/c/Users/<user>/...` 和原生路径 `C:\\Users\\<user>\\...`。"
+        "此处已禁用 MSYS 路径转换。即使 `cd /c/Users/x` 可用，原生 Windows 程序（git、rg、node、python 等）"
+        "也可能无法识别这种路径。请传入 `C:/Users/x` 形式的路径。原生程序需要读取的临时文件优先放在 "
+        "`$LOCALAPPDATA/Temp` 或 `$TMPDIR`（指向专用临时目录），避免使用裸 `/tmp`。\n"  # no-tmp: ok — Windows warning
+        "回答后台 PTY 的交互提示时用 process(submit)。Windows PTY 的 Enter 是回车，"
+        "用 process(write) 只发送末尾的 `\\n` 会让子进程一直等待。优先使用命令行参数、`--with-token`、"
+        "配置文件或通过 curl 轮询的 OAuth 设备流程等非交互方式。"
+    ),
     "project.intro": "# 项目上下文\n\n以下项目说明已加载，请遵守其中的约定。\n\n",
     "runtime.scratch": "临时目录：{path}（TMPDIR 指向这里。临时文件和探测结果都写到此处，不要写入系统临时目录。闲置 24 小时的条目会被清理。）",
     "runtime.toolchain": "Python 工具链：{facts}",
@@ -271,6 +287,8 @@ REVIEWED = {
     "runtime.profile_named": ("bd618e36d1ffd76f2161d2c29d6ba77d05cba84058fdad38a12585304f528f87",),
     "runtime.remote_probed": ("c16dcc936034d6580b4659c7a08d74cb8fb1d81f6992f389a92f29c6e0936e52",),
     "runtime.remote_unprobed": ("8331daba8cfc74f809cdbe38b3f080150b98729cdc25d863f6483a86763ef579",),
+    "runtime.windows_user": ("61cb97c0c1948e5e9008903abec2fe8757dd783aa44c7f107d2d8e873a9300a0",),
+    "runtime.windows_bash": ("3318163418703d61845f3b3ac7c03fe7bdd8097cb4f296d880c9ac13bb5c73c4",),
     "runtime.scratch": ("b5e3c77744be29ee6751ab6021f3173ec1e20d8b4a06eefd8de7fb3f5fbef9c6",),
     "runtime.toolchain": ("342bccb78108dce4fe0f265922aff9ffa20ae57e2caa205751baefaf0bca4aa8",),
     "skills.after_index": ("7bd18c8543ecda0abe897bb436735809821756dff7d904da9b745158cc0f4bd7",),

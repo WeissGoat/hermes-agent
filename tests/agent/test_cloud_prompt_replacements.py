@@ -10,6 +10,19 @@ from agent.surface_switch import runtime_host_value, split_runtime_boundary
 from agent.subagents.progress import _build_child_system_prompt, child_task_message
 
 
+def test_windows_guidance_respects_preset_and_per_block_opt_out():
+    with wording.scope(wording.ORIGINAL):
+        original = pb._windows_host_hints()
+    with wording.scope(wording.from_config({"preset": "cloud-zh"})):
+        note, shell = pb._windows_host_hints()
+        assert "用户名" in note and "User home directory" in note
+        assert "路径转换" in shell and "process(submit)" in shell and "C:/Users/x" in shell
+    with wording.scope(wording.from_config({"preset": "cloud-zh", "overrides": {"runtime.windows_bash": None}})):
+        assert pb._windows_host_hints() == (note, original[1])
+    with wording.scope(wording.ORIGINAL):
+        assert pb._windows_host_hints() == original
+
+
 def test_opt_in_overrides_and_custom_soul():
     stock = wording.ORIGINAL
     preset = wording.from_config({"preset": "cloud-zh", "overrides": {"task.parallel": None}})

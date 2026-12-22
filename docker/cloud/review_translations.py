@@ -54,6 +54,7 @@ def _variants_and_children(work):
     from agent import coding_context as cc, prompt_builder as pb
     from agent.subagents.progress import _build_child_system_prompt, child_task_message
 
+    pb._windows_host_hints()
     for notes, profile in ((True, True), (False, True), (True, False)):
         for write in (True, False):
             pb.build_memory_guidance(notes, profile, skill_manage_available=write)
