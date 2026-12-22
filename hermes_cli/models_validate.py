@@ -229,6 +229,16 @@ def _whitespace_allowed(req: _Request) -> bool:
     return provider_allows_model_whitespace(req.provider or req.normalized, req.base_url)
 
 
+def catalog_api_mode(provider: Optional[str], api_mode: Optional[str]) -> Optional[str]:
+    """Scope the CPA catalog transport and its cache key to the named route."""
+    name = _provider_token(provider).removeprefix("custom:")
+    if name == "cpa-anthropic" and api_mode == "anthropic_messages":
+        return "cpa_anthropic_catalog"
+    if name == "cpa-gemini":
+        return "cpa_gemini_catalog"
+    return api_mode
+
+
 def _cpa_effort_variant(model_id, catalog: set[str]) -> bool:
     if not isinstance(model_id, str) or not model_id.startswith("gemini-"):
         return False
@@ -369,9 +379,8 @@ def _validate_ollama_native(req: _Request) -> Optional[dict[str, Any]]:
 def _validate_custom(req: _Request) -> dict[str, Any]:
     from hermes_cli import models as _m
 
-    # Probe with the auth shape the api_mode expects.
-    anthropic_style = req.api_mode == "anthropic_messages"
-    probe_kwargs = {"api_mode": req.api_mode} if anthropic_style else {}
+    mode = catalog_api_mode(req.provider, req.api_mode)
+    probe_kwargs = {"api_mode": mode} if mode in {"anthropic_messages", "cpa_anthropic_catalog", "cpa_gemini_catalog"} else {}
     probe = _m.probe_api_models(req.api_key, req.base_url, request_headers=req.headers, **probe_kwargs)
     api_models = probe.get("models")
     if api_models is not None:

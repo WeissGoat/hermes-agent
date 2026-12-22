@@ -14,6 +14,7 @@ import threading as _threading
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any, List, Optional
+from hermes_cli.models_validate import catalog_api_mode
 from agent.command_token_source import build_command_token_provider, materialize_probe_api_key
 from hermes_cli.providers import custom_provider_aliases, custom_provider_slug, get_label
 from utils import base_url_host_matches, same_base_url_origin
@@ -724,7 +725,8 @@ def _load_picker_endpoint(slug, api_key, api_url, native_provider, headers, api_
     load_native = getattr(profile, "fetch_picker_models", None)
     if load_native:
         return load_native(api_key=key, base_url=api_url, headers=headers)
-    return _fetch_picker_live_models(key, api_url, native_provider, False, headers, api_mode=api_mode, cache=False, fresh=True)
+    return _fetch_picker_live_models(key, api_url, native_provider, False, headers, api_mode=catalog_api_mode(slug, api_mode),
+                                     cache=False, fresh=True)
 
 
 def _discover_endpoint_models(
@@ -957,7 +959,7 @@ class _PickerBuild:
             and self.can_probe_custom(row_is_current=is_current))
         discovered, native_catalog_empty = _discover_endpoint_models(
             api_key, api_url, native_provider, has_explicit_models,
-            headers=headers, api_mode=api_mode, probe_live=probe_live,
+            headers=headers, api_mode=catalog_api_mode(slug, api_mode), probe_live=probe_live,
             discovery_allowed=discovery_allowed, fast_custom_probe=self.resolved_fast_custom_probe)
         return discovered, native_catalog_empty, probe_live
 

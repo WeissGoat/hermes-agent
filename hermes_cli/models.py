@@ -2305,6 +2305,21 @@ def _read_probe_catalog(url: str, **kwargs: Any) -> dict[str, Any]:
         page = _get_json(url + "?" + urllib.parse.urlencode({"pageToken": token}), **kwargs)
 
 
+def _probe_catalog_page(url, api_mode, api_key, headers, **kwargs):
+    """CPA aliases IDs for Anthropic clients. Retry native auth only on an explicit rejection."""
+    try:
+        return _read_probe_catalog(url, headers=headers, **kwargs), headers
+    except urllib.error.HTTPError as exc:
+        if api_mode != "cpa_anthropic_catalog" or not api_key or exc.code not in {400, 401, 403}:
+            raise
+        if headers.get("Authorization") != f"Bearer {api_key}":
+            raise
+    native = {k: v for k, v in headers.items() if k.lower() != "authorization"}
+    native.setdefault("x-api-key", api_key)
+    native.setdefault("anthropic-version", "2023-06-01")
+    return _read_probe_catalog(url, headers=native, **kwargs), native
+
+
 def probe_api_models(
     api_key: Optional[str], base_url: Optional[str], timeout: float = 5.0,
     api_mode: Optional[str] = None, request_headers: Optional[dict[str, str]] = None, *, raw_picker_catalog: bool = False,
@@ -2338,7 +2353,9 @@ def probe_api_models(
     headers: dict[str, str] = {"User-Agent": hermes_user_agent()}
     if urllib.parse.urlparse(normalized).hostname == "generativelanguage.googleapis.com":
         headers["X-Goog-Api-Client"] = hermes_user_agent("hermes-agent")
-    if api_key and api_mode == "anthropic_messages":
+    if api_key and api_mode == "cpa_gemini_catalog":
+        headers["x-goog-api-key"] = api_key
+    elif api_key and api_mode == "anthropic_messages":
         headers["x-api-key"] = api_key
         headers["anthropic-version"] = "2023-06-01"
     elif api_key:
@@ -2360,7 +2377,8 @@ def probe_api_models(
         url = candidate_base.rstrip("/") + "/models"
         tried.append(url)
         try:
-            data = _read_probe_catalog(url, timeout=timeout, headers=headers, **_open_kwargs)
+            data, page_headers = _probe_catalog_page(
+                url, api_mode, api_key, headers, timeout=timeout, **_open_kwargs)
         except Exception as exc:
             # TLS, authentication and parsing failures must not hide corrected settings.
             cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
@@ -2388,9 +2406,12 @@ def probe_api_models(
             if not cursor or cursor in seen_cursors:
                 raise ValueError("Invalid model catalog cursor")
             seen_cursors.add(cursor)
-            param = "after_id" if api_mode == "anthropic_messages" else "after"
+            native_cursor = api_mode == "anthropic_messages" or (
+                api_mode == "cpa_anthropic_catalog" and "anthropic-version" in page_headers
+            )
+            param = "after_id" if native_cursor else "after"
             page_url = url + "?" + urllib.parse.urlencode({param: cursor})
-            data = _get_json(page_url, timeout=timeout, headers=headers, **_open_kwargs)
+            data = _get_json(page_url, timeout=timeout, headers=page_headers, **_open_kwargs)
         return _probe_result(
             probed, url, candidate_base.rstrip("/"),
             alternate_base if alternate_base != candidate_base else normalized, is_fallback)
