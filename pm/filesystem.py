@@ -235,6 +235,15 @@ def durable_write_bytes(path: Path, data: bytes) -> None:
         with os.fdopen(fd, "wb") as stream:
             stream.write(data)
             stream.flush()
+            # Root CLI plugin changes (including rollback) must leave the
+            # managed config readable by its unprivileged Dashboard writer.
+            if (path.name == "config.yaml" and path.parent.name == ".dashboard"
+                    and os.environ.get("HERMES_RUN_AS_ROOT") == "1"
+                    and hasattr(os, "fchown") and os.geteuid() == 0):
+                link = path.parent.parent / "config.yaml"
+                if link.is_symlink() and link.readlink() == Path(".dashboard/config.yaml"):
+                    owner = path.parent.lstat()
+                    os.fchown(stream.fileno(), owner.st_uid, owner.st_gid)
             os.fsync(stream.fileno())
         os.replace(temporary, path)
         if os.name != "nt":

@@ -3,7 +3,8 @@ COPY --chmod=0755 docker/main-wrapper.sh /opt/hermes/docker/main-wrapper.sh
 COPY plugins/model-providers/cpa-gemini/ /opt/hermes/plugins/model-providers/cpa-gemini/
 COPY --chmod=0644 hermes_cli/runtime_provider_custom.py /opt/hermes/hermes_cli/
 COPY --chmod=0644 gateway/outbound/send.py /opt/hermes/gateway/outbound/
-COPY --chmod=0644 pm/publication.py /opt/hermes/pm/
+COPY --chmod=0644 pm/publication.py pm/filesystem.py /opt/hermes/pm/
+COPY --chmod=0644 providers/plugin_reload.py /opt/hermes/providers/
 COPY --chmod=0644 agent/status_output.py /opt/hermes/agent/
 RUN apt-get update && apt-get install -y --no-install-recommends 7zip gh git-lfs jq poppler-utils rsync unzip zip libmagic1 xvfb xauth fonts-wqy-zenhei fonts-noto-color-emoji fonts-liberation libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 && rm -rf /var/lib/apt/lists/*
 COPY docker/cloud/requirements-skills.txt /opt/hermes/docker/cloud/

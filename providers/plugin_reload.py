@@ -115,7 +115,13 @@ def _new_root() -> Path:
     when the setup lock is unavailable."""
     from pm.filesystem import lock_path
 
-    parent = mkdir_under_hermes_home(get_default_hermes_root().joinpath(*PROVIDER_PLUGIN_SNAPSHOT_PARTS))
+    home = get_default_hermes_root()
+    # A root gateway and its unprivileged Dashboard must never load or
+    # reclaim each other's executable snapshots. Keep the gateway runtime private.
+    if (os.environ.get("HERMES_RUN_AS_ROOT") == "1" and hasattr(os, "geteuid")
+            and os.geteuid() != 0 and (home / ".dashboard").is_dir()):
+        home = home / ".dashboard"
+    parent = mkdir_under_hermes_home(home.joinpath(*PROVIDER_PLUGIN_SNAPSHOT_PARTS))
     try:
         setup_fd = lock_path(parent / _SETUP_LOCK, timeout=_SETUP_WAIT_SECONDS)
     except PermissionError:  # another user's lock file: a home shared across UIDs

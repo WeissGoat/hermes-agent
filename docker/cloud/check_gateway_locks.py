@@ -19,6 +19,15 @@ for _ in range(2):
     assert home.stat().st_uid == 0 and stat.S_IMODE(home.stat().st_mode) == 0o750
     assert (marker.stat().st_uid, marker.stat().st_gid) == (1234, 2345)
 
+from pm.filesystem import durable_write_bytes
+from pm.publication import _cloud_config_target
+
+config = home / "config.yaml"
+target = _cloud_config_target(config)
+assert target == home / ".dashboard/config.yaml"
+durable_write_bytes(target, config.read_bytes())
+assert config.is_symlink() and target.stat().st_uid == target.parent.stat().st_uid != 0
+
 # The Dashboard starts as a sibling under s6, without the foreground wrapper's exports.
 cli_env = dict(os.environ, HOME="/root")
 cli_env.pop("HERMES_GATEWAY_LOCK_DIR", None)
@@ -30,7 +39,10 @@ from tempfile import TemporaryDirectory
 import os
 from gateway.host_rendezvous import ensure_host_state_dir
 home = Path(os.environ["HERMES_HOME"])
+from providers.plugin_reload import _new_root
 assert not os.access(home, os.W_OK)
+assert os.access(home / "config.yaml", os.R_OK)
+assert _new_root().parent == home / ".dashboard/runtime/provider-plugins"
 # The default plugin installer must serialize config changes beside the managed link.
 with (home / "config.yaml.lock").open("r+"):
     pass
