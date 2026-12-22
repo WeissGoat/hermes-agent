@@ -75,7 +75,9 @@ def prepare(home):
             own(fd, owner, gid, mode)
 
     # No traversal of user content, including same-device binds below home/workspace.
-    for name in ("cron", "sessions", "hooks", "memories", "skills", "skins", "plans",
+    # v1 installs default catalog plugins as the service user before the gateway starts.
+    # Provision only missing directories. Keep existing plugin trees and binds untouched.
+    for name in ("cron", "sessions", "hooks", "memories", "skills", "skins", "plans", "plugins",
                  "workspace", "home", "pairing", "profiles", "cache", "audio_cache", "image_cache"):
         folder(name)
     for name in ("logs", "logs/gateways", "backups", "platforms", "platforms/pairing"):

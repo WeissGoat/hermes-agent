@@ -80,7 +80,9 @@ def probe(boot):
     for path in assets:
         with urlopen(WEB + path, timeout=10) as response:
             assert response.status == 200 and response.read(1)
-    token = re.search(r'__HERMES_SESSION_TOKEN__="([^"]+)"', html)[1]
+    # v1 no longer embeds a privileged token in the unauthenticated page.
+    token = os.environ["HERMES_DASHBOARD_SESSION_TOKEN"]
+    assert token and token not in html
 
     def api(path, change=None):
         request = Request(WEB + "/api/" + path, method="GET" if change is None else "PUT",
@@ -162,10 +164,11 @@ def exercise(image, scratch):
         mode = "ro" if i == 2 else "rw"
         mounts.extend(["-v", f"{folder}:/opt/data/{mount}:{mode}"])
     command = ["docker", "run", "--detach", "--network=none", "--cpus=1.25", "--memory=1500m",
-               *mounts, "-e", "HERMES_RUN_AS_ROOT=1", "-e", "HERMES_GATEWAY_NO_SUPERVISE=1",
+               *mounts, "-e", "HERMES_DASHBOARD_SESSION_TOKEN", "-e", "HERMES_RUN_AS_ROOT=1", "-e", "HERMES_GATEWAY_NO_SUPERVISE=1",
                "-e", "HERMES_DASHBOARD=1", "-e", "HERMES_DASHBOARD_HOST=127.0.0.1", "--entrypoint", PYTHON,
                image, "/opt/hermes/docker/cloud/compose-entrypoint.py", "cloud-zh", "gateway", "run", "--no-supervise"]
-    container = subprocess.check_output(command, text=True).strip()
+    test_env = dict(os.environ, HERMES_DASHBOARD_SESSION_TOKEN=secrets.token_urlsafe(32))
+    container = subprocess.check_output(command, env=test_env, text=True).strip()
     print("Isolated container", container[:12], flush=True)
     try:
         for boot in range(3):

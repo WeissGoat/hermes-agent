@@ -25,7 +25,14 @@ cli_env.pop("HERMES_GATEWAY_LOCK_DIR", None)
 dashboard_env = dict(cli_env, HOME=str(home), HERMES_GATEWAY_LOCK_DIR=str(home / ".dashboard/gateway-locks"))
 dashboard = subprocess.check_output(
     ["/command/s6-setuidgid", "hermes", sys.executable, "-c", """
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import os
 from gateway.host_rendezvous import ensure_host_state_dir
+home = Path(os.environ["HERMES_HOME"])
+assert not os.access(home, os.W_OK)
+with TemporaryDirectory(dir=home / "plugins") as plugin:
+    (Path(plugin) / "plugin.yaml").write_text("name: offline-test")
 print(ensure_host_state_dir())
 """],
     env=dashboard_env, text=True, timeout=30,
