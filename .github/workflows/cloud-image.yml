@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - run: docker build -f docker/cloud/Dockerfile -t cloud-check .
       - name: Check reviewed wording against the pinned official image
         run: |
@@ -24,3 +26,7 @@ jobs:
             if [ "$mode" = 1 ]; then expected=0; fi
             docker run --rm -e HERMES_RUN_AS_ROOT="$mode" cloud-check sh -ec "test \"\$(id -u)\" = $expected"
           done
+      - name: Exercise root gateway, Dashboard and mounted directories through two restarts
+        if: github.event_name == 'workflow_dispatch'
+        timeout-minutes: 15
+        run: sudo python3 docker/cloud/check_root_restart.py cloud-check
