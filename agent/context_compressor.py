@@ -669,8 +669,8 @@ def _next_timeout_cooldown(compressor: Any, counter: str = "_consecutive_timeout
 
 _MIN_SUMMARY_TOKENS = 2000
 _SUMMARY_RATIO = 0.20
-# Summaries above ~10K tokens are themselves a context-pressure source.
-_SUMMARY_TOKENS_CEILING = 10_000
+# Keep the five-percent budget bounded even on million-token models.
+_SUMMARY_TOKENS_CEILING = 12_000
 
 # After this many failures at one cursor, skip the exchange to avoid busy-looping.
 _MICRO_COMPACT_MAX_CONSECUTIVE_FAILURES = 3

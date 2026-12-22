@@ -213,8 +213,7 @@ class GatewaySessionStore:
         params["source"] = self._create_source()
         # Main's row stamp (run_agent._launch_cwd_for_session): this process's cwd (``-w`` never
         # chdirs, so the repo root), only for a CLI-family label on a local terminal backend.
-        local = (os.getenv("TERMINAL_ENV") or "local").strip().lower() in ("", "local")
-        params["row_cwd"] = os.getcwd() if record_cwd and local and params["source"] in CLI_FAMILY_SOURCES else ""
+        params["row_cwd"] = _local_session_cwd() if record_cwd and params["source"] in CLI_FAMILY_SOURCES else ""
         if title:
             params["title"] = title
         params.update(self.client_env())
@@ -674,6 +673,12 @@ def _creation_policy(launch):
     return policy
 
 
+def _local_session_cwd() -> str:
+    """Stamp the launching directory only when the session runs on the local host."""
+    local = (os.getenv("TERMINAL_ENV") or "local").strip().lower() in ("", "local")
+    return os.getcwd() if local else ""
+
+
 def _launch_cwd():
     """``session.create``'s ``cwd``, a host folder the owner checks on its own host. TERMINAL_CWD is the
     folder this CLI has selected (``-w``, ``/worktree new`` and ``/resume`` all move it). A local backend
@@ -743,13 +748,13 @@ def session_store():
 def create_titled_session(title):
     """``chat -c <title> --create-if-missing`` for the classic CLI: the gateway's ``session.create``
     with ``title`` (it resolves-or-creates under one owner lock), so this process writes no row.
-    Main's ``_create_titled_session`` minted the id and wrote the row itself, with no cwd stamp
-    (``row_cwd`` ""). Returns the id, or None when the gateway refused (the caller prints main's
+    A new named session belongs to the local workspace that launched it, just like an untitled one.
+    Returns the id, or None when the gateway refused (the caller prints main's
     "could not be created" copy)."""
     params = _creation_policy({})
     params["cwd"] = _launch_cwd()
     params["source"] = "cli"  # main's titled row is `cli` (hermes_cli.main._create_titled_session)
-    params["row_cwd"] = ""
+    params["row_cwd"] = _local_session_cwd()
     try:
         store = session_store()
         params.update(store.client_env())

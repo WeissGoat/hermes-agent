@@ -2103,6 +2103,15 @@ class TestTokenBudgetTailProtection:
 class TestUpdateModelBudgets:
     """Regression: update_model() must recalculate token budgets."""
 
+    @pytest.mark.parametrize("mode", ["lean", "legacy"])
+    def test_summary_ceiling_tracks_context_after_a_model_switch(self, mode):
+        comp = ContextCompressor("large", quiet_mode=True, tail_mode=mode, config_context_length=1_000_000)
+        assert comp.max_summary_tokens == 12_000
+        comp.update_model("small", context_length=100_000)
+        assert comp.max_summary_tokens == 5_000
+        comp.update_model("large", context_length=1_000_000)
+        assert comp.max_summary_tokens == 12_000
+
     def test_tail_budget_recalculated(self):
         """tail_token_budget must change after switching to a different context length."""
         comp = ContextCompressor(

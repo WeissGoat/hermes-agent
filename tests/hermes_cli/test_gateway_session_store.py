@@ -587,7 +587,7 @@ def test_verbose_flag_rides_session_create():
 
 def test_row_cwd_is_mains_stamp_while_the_tools_run_in_terminal_cwd(store, monkeypatch, tmp_path):
     """Main's row cwd: the launching process's cwd on its first session (``-w`` never chdirs, so the
-    repo root), none on ``/new`` and ``--create-if-missing``. The execution cwd stays TERMINAL_CWD."""
+    repo root) and on titled creation, none on ``/new``. The execution cwd stays TERMINAL_CWD."""
     from hermes_cli.cli_init_mixin import CLIInitMixin
     from hermes_cli import gateway_session_store as gss
     db, client = store
@@ -605,7 +605,9 @@ def test_row_cwd_is_mains_stamp_while_the_tools_run_in_terminal_cwd(store, monke
     assert [p for m, p in client.calls if m == "session.create"][-1]["row_cwd"] == ""
     monkeypatch.setattr(gss, "session_store", lambda: db)
     gss.create_titled_session("Fresh Named")
-    assert [p for m, p in client.calls if m == "session.create"][-1]["row_cwd"] == ""
+    titled = [p for m, p in client.calls if m == "session.create"][-1]
+    assert titled["row_cwd"] == str(repo.resolve())
+    assert titled["cwd"] == str(tree.resolve())
     monkeypatch.setenv("TERMINAL_ENV", "docker")  # main stamps no host cwd for a remote backend
     db.create({"toolsets": ["file"]})
     assert [p for m, p in client.calls if m == "session.create"][-1]["row_cwd"] == ""
@@ -626,6 +628,7 @@ def test_a_sandbox_backend_sends_the_host_launch_dir_not_its_terminal_cwd(store,
     assert [p for m, p in client.calls if m == "session.create"][-1]["cwd"] == str(tmp_path.resolve())
     monkeypatch.setattr(gss, "session_store", lambda: db)
     gss.create_titled_session("Remote Named")
+    assert [p for m, p in client.calls if m == "session.create"][-1]["row_cwd"] == ""
     assert [p for m, p in client.calls if m == "session.create"][-1]["cwd"] == str(tmp_path.resolve())
 
 
