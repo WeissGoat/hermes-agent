@@ -40,6 +40,8 @@ import os
 from gateway.host_rendezvous import ensure_host_state_dir
 home = Path(os.environ["HERMES_HOME"])
 from providers.plugin_reload import _new_root
+from hermes_cli.web_server_session_relay import sessions_mode
+assert sessions_mode() == "legacy"
 assert not os.access(home, os.W_OK)
 assert os.access(home / "config.yaml", os.R_OK)
 assert _new_root().parent == home / ".dashboard/runtime/provider-plugins"

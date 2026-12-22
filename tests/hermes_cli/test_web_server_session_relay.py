@@ -389,6 +389,20 @@ def test_ticket_subject_follows_the_session_mutation_forward_rule(monkeypatch):
 
 class TestSwitch:
     @pytest.mark.real_sessions_mode
+    def test_cloud_split_uid_default_respects_explicit_switch(self, monkeypatch):
+        from hermes_cli import hosting
+        monkeypatch.setattr(hosting, "hosted_by_nous_cloud", lambda: False)
+        monkeypatch.setenv("HERMES_RUN_AS_ROOT", "1")
+        monkeypatch.setattr(relay_mod.os, "geteuid", lambda: 10000, raising=False)
+        assert relay_mod.sessions_mode(lambda: {}) == "legacy"
+        assert relay_mod.sessions_mode(lambda: {"dashboard": {"sessions": "gateway"}}) == "gateway"
+        monkeypatch.setattr(relay_mod.os, "geteuid", lambda: 0)
+        assert relay_mod.sessions_mode(lambda: {}) == "gateway"
+        monkeypatch.setattr(relay_mod.os, "geteuid", lambda: 10000)
+        monkeypatch.delenv("HERMES_RUN_AS_ROOT")
+        assert relay_mod.sessions_mode(lambda: {}) == "gateway"
+
+    @pytest.mark.real_sessions_mode
     def test_config_then_legacy(self, monkeypatch):
         from hermes_cli import config
         monkeypatch.setattr(config, "load_config", lambda: {"dashboard": {"sessions": " GATEWAY "}})

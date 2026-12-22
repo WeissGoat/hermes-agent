@@ -1,7 +1,7 @@
 FROM nousresearch/hermes-agent:v1.0.8@sha256:9e2becbb852d515be0261ae813bffbfc5bd0389446e90e7518f93b4d58be90a0
 COPY --chmod=0755 docker/main-wrapper.sh /opt/hermes/docker/main-wrapper.sh
 COPY plugins/model-providers/cpa-gemini/ /opt/hermes/plugins/model-providers/cpa-gemini/
-COPY --chmod=0644 hermes_cli/runtime_provider_custom.py /opt/hermes/hermes_cli/
+COPY --chmod=0644 hermes_cli/web_server_session_relay.py hermes_cli/runtime_provider_custom.py /opt/hermes/hermes_cli/
 COPY --chmod=0644 gateway/outbound/send.py /opt/hermes/gateway/outbound/
 COPY --chmod=0644 pm/publication.py pm/filesystem.py /opt/hermes/pm/
 COPY --chmod=0644 providers/plugin_reload.py /opt/hermes/providers/

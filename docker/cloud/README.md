@@ -12,6 +12,8 @@ The bundled `cpa-gemini` relay has its own native Gemini transport. Its [source 
 
 Use `gateway run --no-supervise` with `HERMES_RUN_AS_ROOT=1` and `HERMES_GATEWAY_NO_SUPERVISE=1` for a foreground root gateway. Profile supervisors and the Dashboard continue to run as the upstream service user. In this mode a root caller of the Docker CLI shim keeps the gateway UID by default. An explicit `HERMES_DOCKER_EXEC_AS_ROOT=0` still drops privileges. Supply provider URLs and key references through the mounted profile. No credentials belong in this repository.
 
+In root mode a non-root Dashboard defaults to `dashboard.sessions: legacy`. Web chats stay in the Dashboard process. The root gateway still serves Telegram and owns its private socket. An explicit `gateway` setting requires matching service UIDs. This switch is independent of context compression.
+
 In root mode the foreground gateway and administrative CLI use `/root/.local/state/hermes/gateway-locks` by default. The Dashboard keeps its own locks in `/opt/data/.dashboard/gateway-locks`. Both use the same profile and workspace. An explicit `HERMES_GATEWAY_LOCK_DIR` or absolute `XDG_STATE_HOME` takes precedence. Keep custom lock locations separate for different OS users.
 
 The optional private service image adds the existing batch web app and tunnel startup definitions. To build it, pass the private directory containing just those two s6 service directories as the Docker build context, with `-f docker/cloud/Dockerfile.services`. Its services require the existing deployment mounts at runtime. Use the core cloud image for isolated root and relay smoke tests.

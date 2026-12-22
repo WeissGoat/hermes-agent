@@ -56,6 +56,11 @@ def sessions_mode(load: Callable[[], dict[str, Any]] | None = None) -> str:
     value = section.get("sessions") if isinstance(section, dict) else None
     if value is None:
         from hermes_cli.hosting import hosted_by_nous_cloud
+        # The cloud Dashboard runs as hermes alongside a root-only gateway.
+        # Keep web chats in-process without weakening the same-UID socket checks.
+        if (os.environ.get("HERMES_RUN_AS_ROOT") == "1" and hasattr(os, "geteuid")
+                and os.geteuid() != 0):
+            return LEGACY
         return LEGACY if hosted_by_nous_cloud() else GATEWAY
     raw = str(value).strip().lower()
     if raw in {"false", "off", "no", "0"}:  # YAML reads off/no as false: the way a person turns it off
