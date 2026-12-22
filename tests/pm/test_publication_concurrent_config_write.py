@@ -38,6 +38,51 @@ def prepared(tmp_path, monkeypatch):
     return home, repo
 
 
+@pytest.mark.parametrize("commit", [True, False])
+def test_cloud_dashboard_link_survives_publication_and_recovery(prepared, monkeypatch, commit):
+    from hermes_cli.runtime_state import finish_publication, recover_publication, runtime_lock
+    from hermes_yaml import safe_load
+    from pm.publication import PluginSelection
+
+    home, repo = prepared
+    monkeypatch.setenv("HERMES_RUN_AS_ROOT", "1")
+    link = home / "config.yaml"
+    target = home / ".dashboard" / "config.yaml"
+    target.parent.mkdir()
+    link.rename(target)
+    link.symlink_to(target.relative_to(home))
+    before = target.read_bytes()
+    with runtime_lock(repo):
+        change = PluginSelection({"home": str(home), "enabled": ["feishu", "qqbot"], "disabled": []})
+        change.publish(repo)
+        assert link.is_symlink() and "qqbot" in safe_load(target.read_text())["plugins"]["enabled"]
+        if commit:
+            finish_publication(repo)
+        else:
+            recover_publication(repo)
+    assert link.is_symlink() and link.resolve() == target
+    assert (target.read_bytes() != before) == commit
+
+
+def test_cloud_plugin_publish_rejects_redirected_dashboard_target(prepared, monkeypatch):
+    from pm.publication import _cloud_config_target, SelectionChanged
+
+    home, _ = prepared
+    monkeypatch.setenv("HERMES_RUN_AS_ROOT", "1")
+    link = home / "config.yaml"
+    link.rename(home / "other")
+    link.symlink_to("other")
+    assert _cloud_config_target(link) == link
+    link.unlink()
+    (home / ".dashboard").mkdir()
+    (home / ".dashboard/config.yaml").symlink_to("../other")
+    link.symlink_to(".dashboard/config.yaml")
+    with pytest.raises(SelectionChanged):
+        _cloud_config_target(link)
+    monkeypatch.delenv("HERMES_RUN_AS_ROOT")
+    assert _cloud_config_target(link) == link
+
+
 def test_an_unrelated_key_written_meanwhile_neither_refuses_nor_is_lost(prepared):
     """The default install of a platform plugin enabled it while the user answered the dashboard's metrics
     prompt: the whole-file compare refused the enable, leaving the plugin installed but disabled."""

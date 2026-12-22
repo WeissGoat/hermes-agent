@@ -213,7 +213,24 @@ def publish_configs(project: Path, configs: dict[Path, bytes | None], previews: 
         _write_configs(project, edits)
 
 
+def _cloud_config_target(path: Path) -> Path:
+    """Keep the root gateway's managed Dashboard link through publication and recovery."""
+    if (os.environ.get("HERMES_RUN_AS_ROOT") != "1" or path.name != "config.yaml"
+            or not path.is_symlink() or path.parent != dependency_home_root()
+            or path.readlink() != Path(".dashboard/config.yaml")):
+        return path
+    # root_home.py owns this exact layout. Other profile links retain the
+    # upstream replace-the-link behavior. Never follow a second redirect.
+    target = path.parent / ".dashboard" / "config.yaml"
+    if target.parent.is_symlink() or target.is_symlink() or not target.is_file():
+        raise SelectionChanged("invalid managed Dashboard config target")
+    return target
+
+
 def _write_configs(project: Path, edits: list[ConfigEdit]) -> None:
+    # Both the link and target locks are already held. Use the same path for
+    # the journal, same-directory atomic replacement and partial rollback.
+    edits = [(_cloud_config_target(p), before, after) for p, before, after in edits]
     journal = install_state_dir(project) / "publication.json"
     entries = [{"config": str(path),
                 "previous": base64.b64encode(previous).decode() if previous is not None else None,
