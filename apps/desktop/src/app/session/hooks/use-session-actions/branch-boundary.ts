@@ -1,11 +1,11 @@
 import { TranscriptTooLargeError } from '@/api/sessions'
 import type { Translations } from '@/i18n/types'
-import { type ChatMessage, messageRowIds } from '@/lib/chat-messages'
+import { type ChatMessage, lastBranchRowId, messageRowIds } from '@/lib/chat-messages'
 
 import { type BranchMessage, selectBranchMessages, toBranchMessages } from './utils'
 
 /**
- * The durable row a message-level branch keeps through: the highest row id the selected bubble
+ * The durable row a message-level branch keeps through: the last text row the selected bubble
  * shows. An assistant bubble folds several rows (tool-call turns, then its answer), and each
  * text part keeps the row it came from, so the bubble's own `rowId` (its FIRST row) would cut the
  * answer off. The authority pulls in the tool results that directly answer an assistant boundary.
@@ -13,9 +13,8 @@ import { type BranchMessage, selectBranchMessages, toBranchMessages } from './ut
  */
 export function branchThroughRowId(messages: readonly BranchMessage[]): number | undefined {
   const source = messages.at(-1)?.source
-  const ids = source ? messageRowIds(source) : []
 
-  return ids.length ? Math.max(...ids) : undefined
+  return source ? lastBranchRowId(source) : undefined
 }
 
 /**

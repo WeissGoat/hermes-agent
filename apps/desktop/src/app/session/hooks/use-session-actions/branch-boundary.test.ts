@@ -26,6 +26,17 @@ test('branching from a folded assistant bubble keeps through its last durable ro
   expect(branchThroughRowId([{ content: 'x', role: 'user', source: { id: 'local', role: 'user', parts: [] } }])).toBeUndefined()
 })
 
+test('branch through the last visible reply after compaction renumbers earlier tool rows', () => {
+  const messages = toChatMessages([
+    { row_id: 100, role: 'assistant', content: 'checking', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'terminal', arguments: '{}' } }], timestamp: 1 },
+    { row_id: 101, role: 'tool', content: 'done', tool_call_id: 'c1', timestamp: 2 },
+    { row_id: 13, role: 'assistant', content: 'final answer', timestamp: 3 }
+  ] as never)
+  const answer = messages.find(message => message.role === 'assistant' && JSON.stringify(message.parts).includes('final answer'))!
+  expect(answer.rowId).toBe(100)
+  expect(branchThroughRowId(selectBranchMessages(messages, messages, answer.id))).toBe(13)
+})
+
 test('a history-page branch is the full transcript through the clicked row, never its page position', () => {
   const rows = Array.from({ length: 6 }, (_, turn) => [
     { row_id: 100 + turn * 2, role: 'user', content: `question ${turn}`, timestamp: turn * 2 },

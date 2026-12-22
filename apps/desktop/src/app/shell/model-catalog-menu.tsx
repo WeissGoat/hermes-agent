@@ -340,6 +340,29 @@ function CatalogGroupHeading({
   )
 }
 
+// A saved effort-specific ID can outlive a catalog refresh. Highlight its
+// family in the menu without changing the session or its saved presets.
+function currentPickerChoice(current: ModelChoice, providers: readonly ModelOptionProvider[]): ModelChoice {
+  const family = /^(gemini-.+)-(?:low|medium|high|xhigh)$/.exec(current.model)?.[1]
+
+  if (!family || family.endsWith('-tiered')) {
+    return current
+  }
+
+  const provider = providers.find(row => catalogProviderMatches(row, current.provider))
+
+  if (
+    provider &&
+    /^(?:custom:)?cpa(?:-gemini|-chat|-anthropic)?$/i.test(provider.slug) &&
+    provider.models?.includes(family) &&
+    !provider.models.includes(current.model)
+  ) {
+    return { ...current, model: family }
+  }
+
+  return current
+}
+
 export function ModelCatalogMenu({
   controller,
   footer,
@@ -418,7 +441,7 @@ export function ModelCatalogMenu({
   const pickerProviders = usePickerProviders({ customModels, includeMoa, localModelsShown, providers })
   const { changeFilterState, filterState, pickerCopy, pickerOpenId, searchRef, trackSelection } = useModelPickerFilterState(portal, search, pickerProviders.length, Boolean(providers))
 
-  const current = controller.current
+  const current = currentPickerChoice(controller.current, pickerProviders)
 
   const q = normalize(search)
 

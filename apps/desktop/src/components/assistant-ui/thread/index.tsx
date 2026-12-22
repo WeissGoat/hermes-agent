@@ -19,7 +19,7 @@ import { Intro, type IntroProps } from '@/components/chat/intro'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import type { HermesGateway } from '@/hermes'
 import { useI18n } from '@/i18n'
-import { type ChatMessage, messageRowIds } from '@/lib/chat-messages'
+import { type ChatMessage, lastBranchRowId } from '@/lib/chat-messages'
 import { $webappSignedOut } from '@/store/boot'
 import { notifyError } from '@/store/notifications'
 
@@ -67,9 +67,8 @@ interface ThreadProps {
 // with no row (nothing to branch from).
 function historyBranchRowId(page: readonly ChatMessage[], messageId: string): null | number {
   const message = page.find(candidate => candidate.id === messageId)
-  const rows = message ? messageRowIds(message) : []
 
-  return rows.length ? Math.max(...rows) : null
+  return message ? lastBranchRowId(message) ?? null : null
 }
 
 // memo'd on purpose, and load-bearing for session-switch cost. ChatView

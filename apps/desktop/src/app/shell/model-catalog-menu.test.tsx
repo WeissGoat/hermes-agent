@@ -137,6 +137,19 @@ describe('model menu row decorations (MODEL_MENU_ROW_AREA)', () => {
 })
 
 describe('the current row effort', () => {
+  it('keeps a saved CPA effort variant active on its single family row', async () => {
+    getGlobalModelOptions.mockResolvedValue({
+      providers: [{ models: ['gemini-helium'], name: 'CPA Gemini', slug: 'cpa-gemini' }]
+    })
+
+    renderMenu({ model: 'gemini-helium-xhigh', provider: 'cpa-gemini', effort: 'medium' })
+
+    const rows = await screen.findAllByText(/Gemini Helium/i)
+
+    expect(rows).toHaveLength(1)
+    expect(rows[0].closest('[role="menuitem"]')?.textContent).toContain('Med')
+  })
+
   it('does not label the current model with the profile default before its session reports one (#79807)', async () => {
     $defaultReasoningEffort.set('ultra')
     renderMenu({ effortPending: true, model: 'gemini-2.5-flash', provider: 'google' })

@@ -275,7 +275,10 @@ function renderInternalMarkdownLink(href: string | undefined, children: ReactNod
   const previewTarget = previewTargetFromMarkdownHref(href)
 
   if (previewTarget) {
-    return <PreviewAttachment target={previewTarget} />
+    const label = childrenToText(children)
+    const inlineImagePath = label === previewTarget && mediaKind(label) === 'image'
+
+    return <PreviewAttachment inline={inlineImagePath} target={previewTarget} />
   }
 
   const sessionRef = sessionRefFromMarkdownHref(href)

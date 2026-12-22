@@ -1372,6 +1372,23 @@ function normalizeFenceBlocks(text: string): string {
   return out.join('\n')
 }
 
+// Keep link labels and directives intact. Never turn a network share into
+// a filesystem probe just because an answer contains a path.
+function routeInlineImagePathsToPreview(text: string): string {
+  return text.split(MARKDOWN_LINK_SPLIT_RE).map((part, index) => {
+    if (index % 2 === 1) {
+      return part
+    }
+
+    return part.replace(INLINE_CODE_SPLIT_RE, code => {
+      const path = code.slice(1, -1)
+      const local = isLocalFilesystemImageTarget(path) || /^\.\.?[\\/]/.test(path)
+
+      return local && mediaKind(path) === 'image' ? `[${code}](${previewMarkdownHref(path)})` : code
+    })
+  }).join('')
+}
+
 export function preprocessMarkdown(text: string): string {
   const cleaned = stripReasoningBlocks(text).replace(PREVIEW_MARKER_RE, '')
   const scrubbed = scrubBacktickNoise(cleaned)
@@ -1397,7 +1414,9 @@ export function preprocessMarkdown(text: string): string {
       const { text: prose, restore } = liftDirectives(part)
 
       return restore(
-        clampHtmlNestingDepth(normalizeVisibleProse(stripPreviewTargets(normalizeProseMath(prose)), sourceListIds))
+        routeInlineImagePathsToPreview(
+          clampHtmlNestingDepth(normalizeVisibleProse(stripPreviewTargets(normalizeProseMath(prose)), sourceListIds))
+        )
       )
     })
     .join('')

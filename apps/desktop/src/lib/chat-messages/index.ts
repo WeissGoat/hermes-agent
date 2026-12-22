@@ -13,6 +13,7 @@ export {
   completeOpenTimelineParts,
   dedupeRepeatedTextInParts,
   finalizeInterruptedMessages,
+  lastBranchRowId,
   lastTextPartText,
   mergeFinalAssistantText,
   messageRowIds,

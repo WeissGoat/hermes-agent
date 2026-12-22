@@ -78,3 +78,60 @@ describe('MarkdownLink filesystem hrefs', () => {
     expect(document.querySelector('a[href="#section-2"]')).not.toBeNull()
   })
 })
+
+describe('image paths in inline code', () => {
+  afterEach(cleanup)
+
+  it.each([
+    'G:\\renders\\frame 01.png',
+    '/tmp/renders/frame.webp',
+    './output/frame.jpg',
+    '~/Pictures/frame.png',
+    'file:///C:/renders/frame.png',
+    '../renders/frame.png'
+  ])('keeps %s selectable and offers a preview', async path => {
+    const marker = String.fromCharCode(96)
+    const { container } = render(<MarkdownTextContent isRunning={false} text={'Result: ' + marker + path + marker} />)
+
+    await screen.findByRole('button', { name: 'Open preview' })
+    expect(container.querySelector('code')?.textContent).toBe(path)
+    expect(container.querySelector('[data-selectable-text="true"]')).not.toBeNull()
+  })
+
+  it('leaves network shares and fenced code as text', () => {
+    const text = '`\\\\server\\renders\\frame.png`\n\n```\n/tmp/example.png\n```'
+    render(<MarkdownTextContent isRunning={false} text={text} />)
+    expect(screen.queryByRole('button', { name: 'Open preview' })).toBeNull()
+  })
+
+  it('offers the preview inside a table cell', async () => {
+    const path = 'G:\\renders\\frame.png'
+    const marker = String.fromCharCode(96)
+
+    const { container } = render(
+      <MarkdownTextContent isRunning={false} text={'| Image |\n| --- |\n| ' + marker + path + marker + ' |'} />
+    )
+
+    const preview = await screen.findByRole('button', { name: 'Open preview' })
+    expect(preview.closest('td')).not.toBeNull()
+    expect(container.querySelector('td code')?.textContent).toBe(path)
+  })
+
+  it('keeps an existing link label and ordinary code intact', async () => {
+    const marker = String.fromCharCode(96)
+    render(
+      <MarkdownTextContent
+        isRunning={false}
+        text={
+          '[' + marker + '/tmp/frame.png' + marker + '](https://example.com/image) and ' + marker + '/help' + marker
+        }
+      />
+    )
+
+    const link = await screen.findByRole('link')
+    expect(link.getAttribute('href')).toBe('https://example.com/image')
+    expect(link.textContent).toContain('/tmp/frame.png')
+    expect(screen.queryByRole('button', { name: 'Open preview' })).toBeNull()
+    expect(screen.getByText('/help')).toBeTruthy()
+  })
+})

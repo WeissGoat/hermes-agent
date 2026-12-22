@@ -348,6 +348,16 @@ export function messageRowIds(message: ChatMessage): number[] {
   return ids.filter((id): id is number => typeof id === 'number' && Number.isInteger(id) && id > 0)
 }
 
+/** Compaction can insert an earlier tool row with a larger ID than the answer. */
+export function lastBranchRowId(message: ChatMessage): number | undefined {
+  const lastText = message.parts.findLast(part => part.type === 'text' && part.text.trim())
+  const id = (lastText?.type === 'text' ? lastText.sourceRowId : undefined)
+    ?? message.persistedTurn?.final_assistant_row_id
+    ?? message.rowId
+
+  return typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? id : undefined
+}
+
 /**
  * The sessions of the ACTIVE stored rows a bubble shows text from (`''` when a row names none),
  * or null for a bubble with no stored text row (live, optimistic). Compaction-archived rows are

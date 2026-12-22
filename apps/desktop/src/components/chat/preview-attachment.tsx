@@ -2,6 +2,7 @@ import { useStore } from '@nanostores/react'
 import { useEffect, useRef, useState } from 'react'
 
 import { useSessionView } from '@/app/chat/session-view'
+import { Button } from '@/components/ui/button'
 import { useI18n } from '@/i18n'
 import { isDesktopFsRemoteMode } from '@/lib/desktop-fs'
 import { Download, FolderOpen, MonitorPlay } from '@/lib/icons'
@@ -46,7 +47,12 @@ async function classifyLocalTarget(rawTarget: string, cwd?: string | null): Prom
   return null
 }
 
-export function PreviewAttachment({ target }: { target: string }) {
+interface PreviewAttachmentProps {
+  target: string
+  inline?: boolean
+}
+
+export function PreviewAttachment({ target, inline = false }: PreviewAttachmentProps) {
   const { t } = useI18n()
   // This link lives in one session's transcript; resolve it against THAT
   // session's cwd, not the primary chat's.
@@ -223,6 +229,40 @@ export function PreviewAttachment({ target }: { target: string }) {
     }
   }
 
+  const previewLabel = opening
+    ? t.preview.opening
+    : localTarget?.type === 'missing'
+      ? t.preview.unavailable
+      : isActive
+        ? t.preview.hide
+        : t.preview.openPreview
+
+  if (inline && localTarget?.type !== 'directory') {
+    return (
+      <span className="inline-flex max-w-full flex-wrap items-baseline gap-x-2 gap-y-1" data-selectable-text="true">
+        <code className="min-w-0 whitespace-pre-wrap wrap-anywhere" dir="ltr">
+          {target}
+        </code>
+        {localTarget?.type === 'file' && (
+          <Button
+            disabled={opening}
+            onClick={() => void openInFileManager(localTarget.path, false)}
+            size="inline"
+            type="button"
+            variant="text"
+          >
+            <FolderOpen />
+            {t.fileMenu.revealFileManager}
+          </Button>
+        )}
+        <Button disabled={opening} onClick={() => void togglePreview()} size="inline" type="button" variant="text">
+          <MonitorPlay />
+          {previewLabel}
+        </Button>
+      </span>
+    )
+  }
+
   // A local directory is not previewable: one native folder action — no
   // Download, no preview button that used to open a broken text tab (#101683).
   if (localTarget?.type === 'directory') {
@@ -285,13 +325,7 @@ export function PreviewAttachment({ target }: { target: string }) {
         onClick={() => void togglePreview()}
         type="button"
       >
-        {opening
-          ? t.preview.opening
-          : localTarget?.type === 'missing'
-            ? t.preview.unavailable
-            : isActive
-              ? t.preview.hide
-              : t.preview.openPreview}
+        {previewLabel}
       </button>
     </div>
   )

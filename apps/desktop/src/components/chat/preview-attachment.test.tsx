@@ -122,6 +122,26 @@ describe('PreviewAttachment local target classification (#101683)', () => {
     expect(openDir).not.toHaveBeenCalled()
   })
 
+  it('opens an inline image through the existing preview and file-manager actions', async () => {
+    const path = 'G:\\renders\\frame.png'
+    const { revealPath } = mountDesktopStub(() => fileTarget(path, 'image'))
+    const { container } = render(<PreviewAttachment inline target={path} />)
+
+    await screen.findByRole('button', { name: 'Open containing folder' })
+    expect(container.querySelector('code')?.textContent).toBe(path)
+    expect(container.querySelector('[data-selectable-text="true"]')).not.toBeNull()
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Open preview' }))
+    })
+    expect(openPreview).toHaveBeenCalledWith(expect.objectContaining({ path, previewKind: 'image' }))
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Open containing folder' }))
+    })
+    expect(revealPath).toHaveBeenCalledWith(path)
+  })
+
   it('keeps Download and the preview action for a remote-backend file', async () => {
     isDesktopFsRemoteMode.mockReturnValue(true)
     const { openDir, revealPath } = mountDesktopStub(() => fileTarget('/srv/report.md'))
