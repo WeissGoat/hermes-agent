@@ -26,6 +26,8 @@ For an upgrade rehearsal use a separate data directory, a temporary writable pro
 
 首次使用前先停掉同一数据卷的写入进程并备份完整目录，包含隐藏文件、链接和权限信息。启动脚本把 `config.yaml`、`.env`、`spawn-ledger.json` 移到数据卷内的 `.dashboard/` 私有目录，并在原路径建立相对软链接。这样 Dashboard 可以原子保存，数据卷顶层仍只允许 root 写入。Compose 预设会在目录准备好之后写入。配置和凭证能影响 root 网关执行的内容，请将 Dashboard 访问权限限定给可信管理员。
 
+每次容器启动时，脚本也为 `profiles/` 下使用主网关的有效账号准备配置、凭证、备份目录和会话库。新建账号在下一次容器启动时生效。独立网关、已删除账号、临时空目录、链接目录和单独挂载的 Profile 不参与迁移。脚本保留各账号自己的配置和凭证，Dashboard 服务用户因此能访问这些账号的私有数据。只在账号同属可信管理员时使用此模式。
+
 `state.db` 和 `shared-state.db` 保留原路径。启动时按需创建缺失的数据库和 WAL 辅助文件，保留已有文件内容。配置快照目录继承 `hermes` 组，旧版 root 写入的标准 `config.yaml.good.<时间>` 快照允许该组读取。需要回滚时，停止新容器，恢复升级前的数据卷备份，再用原镜像启动。恢复备份前单独保存切换后的新增数据。
 
 在 Linux Docker 主机上用 root 执行 `python3 docker/cloud/check_root_restart.py <镜像名>`。测试使用独立的临时目录、关闭外网的容器和回环模拟模型。首次启动和两次重启都会检查真实 CLI、Dashboard 静态资源与接口、配置与凭证写入、历史会话以及读写和只读挂载的属主与权限。测试不启用私有批处理网页和隧道。

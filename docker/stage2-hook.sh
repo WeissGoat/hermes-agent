@@ -690,6 +690,15 @@ sync_routing_overrides() {
 sync_routing_overrides "$primary_env"
 for _profile_dir in "$HERMES_HOME"/profiles/*/; do
     [ -d "$_profile_dir" ] || continue
+    if [ "$cloud_root" = true ]; then
+        # Root-mode multiplexed profiles use the same managed link as the host.
+        # Never seed deleted profiles, empty directories or arbitrary links.
+        [ -f "${_profile_dir}.env" ] || continue
+        if [ -L "${_profile_dir}.env" ] && [ "$(readlink "${_profile_dir}.env")" = ".dashboard/.env" ]; then
+            sync_routing_overrides "${_profile_dir}.dashboard/.env"
+            continue
+        fi
+    fi
     sync_routing_overrides "${_profile_dir}.env"
 done
 unset _profile_dir _file _name _value _managed _line _rest _rc

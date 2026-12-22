@@ -14,10 +14,41 @@ if not any(line.split()[1:3] == [str(home), "tmpfs"] for line in Path("/proc/mou
 marker = home / "home/.hermes/workspace/project"
 marker.mkdir(parents=True)
 os.chown(marker, 1234, 2345)
-for _ in range(2):
+from hermes_constants import profile_tombstone_path
+
+profiles = home / "profiles"
+profiles.mkdir()
+for ignore in ("empty", "removed", "standalone", ".staging"):
+    (profiles / ignore).mkdir()
+(profiles / "empty/.env").touch()
+(profiles / "standalone/config.yaml").write_text("gateway:\n  standalone: true\n")
+(profiles / "removed/profile.yaml").touch()
+(profiles / ".staging/profile.yaml").touch()
+deleted = profile_tombstone_path(profiles / "removed")
+deleted.parent.mkdir(exist_ok=True)
+deleted.touch()
+(profiles / "alias").symlink_to(marker, target_is_directory=True)
+(marker / "profile.yaml").touch()
+for boot in range(3):
+    if boot < 2:
+        profile = profiles / ("bot-one" if not boot else "late_bot")
+        profile.mkdir(mode=0o700)
+        (profile / "profile.yaml").write_text("description: Test\n")
+        (profile / "config.yaml").write_text("agent: {max_turns: 250}\n")
+        (profile / ".env").write_text("EXAMPLE=test\n")
     subprocess.run([sys.executable, "-I", "/opt/hermes/docker/cloud/root_home.py", str(home)], check=True)
     assert home.stat().st_uid == 0 and stat.S_IMODE(home.stat().st_mode) == 0o750
     assert (marker.stat().st_uid, marker.stat().st_gid) == (1234, 2345)
+    for ignore in ("empty", "removed", "standalone", ".staging", "alias"):
+        assert not (profiles / ignore / ".dashboard").exists()
+    for child in ("bot-one", "late_bot")[:boot + 1]:
+        profile = profiles / child
+        assert profile.stat().st_uid == 0 and stat.S_IMODE(profile.stat().st_mode) == 0o750
+        assert (profile / "config.yaml").readlink() == Path(".dashboard/config.yaml")
+        assert (profile / ".env").readlink() == Path(".dashboard/.env")
+        assert (profile / ".env").read_text() == "EXAMPLE=test\n"
+        assert (profile / "config.yaml").read_text() == "agent: {max_turns: 250}\n"
+        assert not (profile / "profiles").exists()
 
 from pm.filesystem import durable_write_bytes
 from pm.publication import _cloud_config_target
@@ -44,6 +75,12 @@ from hermes_cli.web_server_session_relay import sessions_mode
 assert sessions_mode() == "legacy"
 assert not os.access(home, os.W_OK)
 assert os.access(home / "config.yaml", os.R_OK)
+for name in ("bot-one", "late_bot"):
+    profile = home / "profiles" / name
+    assert not os.access(profile, os.W_OK)
+    for leaf in ("config.yaml", ".env", "state.db", "state.db-wal", "state.db-shm", "backups/config"):
+        assert os.access(profile / leaf, os.R_OK | os.W_OK), leaf
+    assert os.access(profile / "profile.yaml", os.R_OK)
 assert _new_root().parent == home / ".dashboard/runtime/provider-plugins"
 # The default plugin installer must serialize config changes beside the managed link.
 with (home / "config.yaml.lock").open("r+"):

@@ -216,9 +216,17 @@ def publish_configs(project: Path, configs: dict[Path, bytes | None], previews: 
 def _cloud_config_target(path: Path) -> Path:
     """Keep the root gateway's managed Dashboard link through publication and recovery."""
     if (os.environ.get("HERMES_RUN_AS_ROOT") != "1" or path.name != "config.yaml"
-            or not path.is_symlink() or path.parent != dependency_home_root()
+            or not path.is_symlink()
             or path.readlink() != Path(".dashboard/config.yaml")):
         return path
+    root = dependency_home_root()
+    if path.parent != root:
+        from hermes_constants import PROFILE_ID_RE
+
+        profile = path.parent
+        if (profile.parent != root / "profiles" or not PROFILE_ID_RE.fullmatch(profile.name)
+                or profile.name == "default" or profile.is_symlink() or profile.parent.is_symlink()):
+            return path
     # root_home.py owns this exact layout. Other profile links retain the
     # upstream replace-the-link behavior. Never follow a second redirect.
     target = path.parent / ".dashboard" / "config.yaml"

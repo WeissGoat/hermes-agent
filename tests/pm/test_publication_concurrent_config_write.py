@@ -39,13 +39,19 @@ def prepared(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("commit", [True, False])
-def test_cloud_dashboard_link_survives_publication_and_recovery(prepared, monkeypatch, commit):
+@pytest.mark.parametrize("named", [True, False])
+def test_cloud_dashboard_link_survives_publication_and_recovery(prepared, monkeypatch, commit, named):
     from hermes_cli.runtime_state import finish_publication, recover_publication, runtime_lock
     from hermes_yaml import safe_load
     from pm.publication import PluginSelection
 
     home, repo = prepared
     monkeypatch.setenv("HERMES_RUN_AS_ROOT", "1")
+    if named:
+        profile = home / "profiles" / "review-bot"
+        profile.mkdir(parents=True)
+        (profile / "config.yaml").write_bytes((home / "config.yaml").read_bytes())
+        home = profile
     link = home / "config.yaml"
     target = home / ".dashboard" / "config.yaml"
     target.parent.mkdir()
