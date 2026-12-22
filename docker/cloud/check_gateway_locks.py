@@ -31,6 +31,9 @@ import os
 from gateway.host_rendezvous import ensure_host_state_dir
 home = Path(os.environ["HERMES_HOME"])
 assert not os.access(home, os.W_OK)
+# The default plugin installer must serialize config changes beside the managed link.
+with (home / "config.yaml.lock").open("r+"):
+    pass
 with TemporaryDirectory(dir=home / "plugins") as plugin:
     (Path(plugin) / "plugin.yaml").write_text("name: offline-test")
 print(ensure_host_state_dir())

@@ -125,7 +125,7 @@ def prepare(home):
     dashboard_file(".env", 0o600, install / ".env.example")
     dashboard_file("spawn-ledger.json", 0o600)
 
-    for name in (".env.lock", "auth.lock", "spawn-ledger.json.lock",
+    for name in ("config.yaml.lock", ".env.lock", "auth.lock", "spawn-ledger.json.lock",
                  "state.db.fts_rebuild.lock", "state.db.quarantine.lock"):
         shared(home / name)
     if not os.path.lexists(home / "SOUL.md"):

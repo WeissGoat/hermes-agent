@@ -21,10 +21,14 @@ jobs:
             "$base" /tmp/check_prompt_sources.py
       - name: Check foreground identity with both settings
         run: |
+          set -o pipefail
           for mode in 0 1; do
             expected=10000
             if [ "$mode" = 1 ]; then expected=0; fi
-            docker run --rm -e HERMES_RUN_AS_ROOT="$mode" cloud-check sh -ec "test \"\$(id -u)\" = $expected"
+            docker run --rm -e HERMES_RUN_AS_ROOT="$mode" cloud-check sh -ec "test \"\$(id -u)\" = $expected" 2>&1 | tee "$RUNNER_TEMP/identity-$mode.log"
+            if grep -Fq "Permission denied" "$RUNNER_TEMP/identity-$mode.log"; then
+              exit 1
+            fi
           done
       - name: Exercise root gateway, Dashboard and mounted directories through two restarts
         if: github.event_name == 'workflow_dispatch'
