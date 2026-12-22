@@ -137,7 +137,9 @@ def prepare(home, *, named=False, parent_volume=None):
     for name in ("config.yaml.lock", ".env.lock", "auth.lock", "spawn-ledger.json.lock",
                  "state.db.fts_rebuild.lock", "state.db.quarantine.lock"):
         shared(home / name)
-    if not named and not os.path.lexists(home / "SOUL.md"):
+    # Either process may be first to open a newly created profile. The
+    # Dashboard cannot create a missing SOUL.md in a root-owned home.
+    if not os.path.lexists(home / "SOUL.md"):
         shared(home / "SOUL.md", 0o640, template=install / "docker/SOUL.md")
 
     if os.path.lexists(home / "auth.json"):

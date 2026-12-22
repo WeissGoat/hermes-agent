@@ -33,6 +33,8 @@ for boot in range(3):
     if boot < 2:
         profile = profiles / ("bot-one" if not boot else "late_bot")
         profile.mkdir(mode=0o700)
+        if boot == 0:
+            (profile / "SOUL.md").write_text("My custom identity")
         (profile / "profile.yaml").write_text("description: Test\n")
         (profile / "config.yaml").write_text("agent: {max_turns: 250}\n")
         (profile / ".env").write_text("EXAMPLE=test\n")
@@ -49,6 +51,10 @@ for boot in range(3):
         assert (profile / ".env").read_text() == "EXAMPLE=test\n"
         assert (profile / "config.yaml").read_text() == "agent: {max_turns: 250}\n"
         assert not (profile / "profiles").exists()
+        if child == "bot-one":
+            assert (profile / "SOUL.md").read_text() == "My custom identity"
+        else:
+            assert (profile / "SOUL.md").read_bytes() == Path("/opt/hermes/docker/SOUL.md").read_bytes()
 
 from pm.filesystem import durable_write_bytes
 from pm.publication import _cloud_config_target
