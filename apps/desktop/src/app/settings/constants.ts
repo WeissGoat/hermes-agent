@@ -859,6 +859,7 @@ export const SECTIONS: DesktopConfigSection[] = [
       'compression.threshold',
       'compression.codex_gpt55_autoraise',
       'compression.target_ratio',
+      'compression.summary_tokens_ceiling',
       'compression.protect_last_n',
       'auxiliary.compression.timeout'
     ]

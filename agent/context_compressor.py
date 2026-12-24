@@ -670,7 +670,7 @@ def _next_timeout_cooldown(compressor: Any, counter: str = "_consecutive_timeout
 _MIN_SUMMARY_TOKENS = 2000
 _SUMMARY_RATIO = 0.20
 # Keep the five-percent budget bounded even on million-token models.
-_SUMMARY_TOKENS_CEILING = 12_000
+_DEFAULT_SUMMARY_TOKENS_CEILING = 10_000
 
 # After this many failures at one cursor, skip the exchange to avoid busy-looping.
 _MICRO_COMPACT_MAX_CONSECUTIVE_FAILURES = 3
@@ -2025,9 +2025,23 @@ class ContextCompressor(
         self._tail_token_budget = value
 
     @property
+    def summary_tokens_ceiling(self) -> int:
+        return self._summary_tokens_ceiling
+
+    @summary_tokens_ceiling.setter
+    def summary_tokens_ceiling(self, value: object) -> None:
+        """Use the same profile default for construction, live reload and manual compression."""
+        try:
+            limit = int(value) if isinstance(value, (str, int)) else 0
+        except ValueError:
+            limit = 0
+        self._summary_tokens_ceiling = limit if limit >= _MIN_SUMMARY_TOKENS else _DEFAULT_SUMMARY_TOKENS_CEILING
+        self._max_summary_tokens = None
+
+    @property
     def max_summary_tokens(self) -> int:
         if self._max_summary_tokens is None:
-            self._max_summary_tokens = min(int(self.context_length * 0.05), _SUMMARY_TOKENS_CEILING)
+            self._max_summary_tokens = min(int(self.context_length * 0.05), self.summary_tokens_ceiling)
         return self._max_summary_tokens
 
     @max_summary_tokens.setter
@@ -2447,7 +2461,7 @@ class ContextCompressor(
         # Reset to None so the property recomputes via the mode-aware path (not the legacy formula).
         self._tail_token_budget = None
         _ = self.tail_token_budget  # eager recompute, same timing as before
-        self.max_summary_tokens = min(int(context_length * 0.05), _SUMMARY_TOKENS_CEILING)
+        self._max_summary_tokens = None  # Recalculate against the new window on first use.
         # Old usage cannot price a new model; clear without arming the post-compaction latch.
         self.last_prompt_tokens = self.last_completion_tokens = self.last_total_tokens = 0
         self._reset_real_usage_pairing()
@@ -2561,8 +2575,9 @@ class ContextCompressor(
         model_thresholds: dict[str, float] | None = None, threshold_tokens_cap: Any = None,
         proactive_prune_tokens: int = 0, proactive_prune_min_result_chars: int = 8000,
         proactive_prune_min_reclaim_tokens: int = 4096, min_tail_user_messages: int = 1, tail_mode: str = "lean",
-        custom_providers: list | None = None,
+        custom_providers: list | None = None, summary_tokens_ceiling: int | None = None,
     ):
+        self.summary_tokens_ceiling = summary_tokens_ceiling
         self.model, self.base_url, self.api_key, self.provider, self.api_mode = model, base_url, api_key, provider, api_mode
         # "lean" = small clamped tail + verbatim-user summary section; "legacy" = 0.20*window tail.
         self.tail_mode = tail_mode if tail_mode in ("legacy", "lean") else "lean"

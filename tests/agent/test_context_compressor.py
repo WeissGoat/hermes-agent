@@ -2100,12 +2100,33 @@ class TestTokenBudgetTailProtection:
 
 
 
+@pytest.mark.parametrize("override,expected", [
+    ({}, 10_000), ({"summary_tokens_ceiling": 12_000}, 12_000), ({"summary_tokens_ceiling": "8000"}, 8_000),
+    ({"summary_tokens_ceiling": True}, 10_000), ({"summary_tokens_ceiling": 999}, 10_000),
+    ({"summary_tokens_ceiling": None}, 10_000), ({"summary_tokens_ceiling": "bad"}, 10_000),
+])
+def test_profile_summary_ceiling(override, expected):
+    from types import SimpleNamespace
+    from agent.agent_init import _parse_compression_config
+    from agent.context_engine.host import build_stock_compressor
+    from hermes_cli.config import atomic_config_write, get_config_path, load_config
+
+    atomic_config_write(get_config_path(), {"compression": override})
+    agent = SimpleNamespace(model="large", provider="custom", quiet_mode=True, base_url="", api_mode="")
+    settings = _parse_compression_config(agent, load_config())
+    cc = build_stock_compressor(agent, settings, None, 1_000_000, max_tokens=lambda _: None,
+                                compressor_cls=ContextCompressor)
+    assert cc.max_summary_tokens == expected
+    assert cc._compute_summary_budget([{"role": "user", "content": "word " * 100_000}]) == expected
+
+
 class TestUpdateModelBudgets:
     """Regression: update_model() must recalculate token budgets."""
 
     @pytest.mark.parametrize("mode", ["lean", "legacy"])
     def test_summary_ceiling_tracks_context_after_a_model_switch(self, mode):
-        comp = ContextCompressor("large", quiet_mode=True, tail_mode=mode, config_context_length=1_000_000)
+        comp = ContextCompressor("large", quiet_mode=True, tail_mode=mode, config_context_length=1_000_000,
+                                 summary_tokens_ceiling=12_000)
         assert comp.max_summary_tokens == 12_000
         comp.update_model("small", context_length=100_000)
         assert comp.max_summary_tokens == 5_000

@@ -39,6 +39,16 @@ def _session_with_compressor(**compression_ctor):
     }, compressor
 
 
+def test_live_summary_ceiling_changes_and_unsets_without_rebuild(monkeypatch):
+    session, compressor = _session_with_compressor()
+    cfg = {"model": {"default": "gpt-5.6-sol", "provider": "openai-codex", "context_length": 272_000}}
+    monkeypatch.setattr(server, "_load_cfg", lambda: cfg)
+    for settings, expected in [({}, 10_000), ({"summary_tokens_ceiling": 12_000}, 12_000), ({}, 10_000)]:
+        cfg["compression"] = settings
+        server._sync_agent_compression_with_config("sid-summary", session)
+        assert compressor.max_summary_tokens == expected
+
+
 def test_live_threshold_tokens_applies_on_next_turn_without_rebuild(monkeypatch):
     session, compressor = _session_with_compressor()
     stale = compressor.threshold_tokens

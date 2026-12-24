@@ -76,6 +76,10 @@ _SCHEMA_OVERRIDES: dict[str, dict[str, Any]] = {
         *_timezone_options(), searchable=True, clearable=True,
     ),
     "memory.provider": _select("Memory provider plugin", *_memory_provider_options()),
+    "compression.summary_tokens_ceiling": {
+        "description": "Base summary target in tokens (minimum 2,000, default ceiling 10,000). "
+                       "Lean mode adds 4,000 for the session log. The API may return more or fewer tokens.",
+    },
     "model": {
         "type": "string",
         "description": "Default model (e.g. anthropic/claude-sonnet-4.6)",
