@@ -64,3 +64,24 @@ with wording.scope(wording.from_config({"preset": "cloud-zh"})):
     assert system_prompt._tool_guidance_block(bridge) is None
     assert wording.render("task.completion", "") == ""
 print("Stock and localized wording, memory and history gates, and persisted runtime delimiters passed")
+
+# Exercise the built-in engine through the same settings and factory as a real agent.
+# A partial Dockerfile overlay used to accept the key but silently use the stock budget.
+from agent.agent_init import _parse_compression_config
+from agent.context_compressor import ContextCompressor
+from agent.context_engine.host import build_stock_compressor
+from hermes_cli.config_defaults import DEFAULT_CONFIG
+
+assert DEFAULT_CONFIG["compression"]["summary_tokens_ceiling"] == 10_000
+for mode, settings, expected in (
+    ("legacy", {}, 10_000),
+    ("lean", {"summary_tokens_ceiling": 12_000}, 12_000),
+):
+    owner = SimpleNamespace(model="large", provider="custom", quiet_mode=True, base_url="", api_mode="")
+    cs = _parse_compression_config(owner, {"compression": {"tail_mode": mode, **settings}})
+    cc = build_stock_compressor(owner, cs, None, 1_000_000, max_tokens=lambda _: None,
+                                compressor_cls=ContextCompressor)
+    assert cc.tail_mode == mode and cc.max_summary_tokens == expected, mode
+    cc.update_model("small", context_length=100_000)
+    assert cc.max_summary_tokens == 5_000
+print("Default and per-profile summary targets passed")

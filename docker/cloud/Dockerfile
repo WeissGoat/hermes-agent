@@ -51,6 +51,12 @@ COPY --chmod=0644 hermes_cli/model_switch_providers.py hermes_cli/models.py herm
 COPY --chmod=0644 plugins/platforms/telegram/adapter.py /opt/hermes/plugins/platforms/telegram/
 COPY --chmod=0644 locales/en.yaml locales/zh.yaml locales/zh-hant.yaml /opt/hermes/locales/
 COPY --chmod=0644 agent/auxiliary_client.py /opt/hermes/agent/
+# Keep the profile parser, engine factory, live reload and manual compression in sync.
+COPY --chmod=0644 agent/context_compressor.py /opt/hermes/agent/
+COPY --chmod=0644 agent/context_engine/host.py /opt/hermes/agent/context_engine/
+COPY --chmod=0644 gateway/run.py gateway/session_mutation_compress.py /opt/hermes/gateway/
+COPY --chmod=0644 tui_gateway/session_compression.py /opt/hermes/tui_gateway/
+COPY --chmod=0644 hermes_cli/gateway_session_store.py hermes_cli/web_server_config.py /opt/hermes/hermes_cli/
 RUN --network=none --mount=type=tmpfs,target=/opt/data \
     /opt/hermes/.venv/bin/python -B /opt/hermes/docker/cloud/review_translations.py \
         >> /opt/hermes/docker/cloud/prompt-review.txt && cat /opt/hermes/docker/cloud/prompt-review.txt && \
