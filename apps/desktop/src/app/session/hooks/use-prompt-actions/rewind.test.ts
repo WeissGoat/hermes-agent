@@ -920,6 +920,59 @@ describe('optimistic rewind/reload turn-clock seeding (#86795)', () => {
   })
 })
 
+describe('reload after background work', () => {
+  const failure = {
+    role: 'assistant' as const,
+    display_kind: 'failed_turn',
+    content: 'Your request was not processed. Send it again if you still want me to carry it out.',
+    timestamp: 3
+  }
+  const prompt = { id: 1, role: 'user' as const, content: 'run the task', timestamp: 1 }
+  const legacy = '[IMPORTANT: Background process proc_12 finished with exit code 0]'
+
+  it.each([
+    { display_kind: 'process_complete', content: 'done' },
+    { display_kind: 'async_delegation_complete', content: '' },
+    {
+      display_kind: 'internal_notification',
+      content: '[Background process proc_12 heartbeat #1 — still running after 1m]'
+    },
+    { content: legacy },
+    { content: '[ASYNC DELEGATION BATCH COMPLETE — deleg_42]\n\n--- RESULT ---\ndone' }
+  ])('never offers or plans a resend across a delivery: %o', notice => {
+    const messages = toChatMessages([prompt, { role: 'user', timestamp: 2, ...notice }, failure])
+    expect(messages.at(-1)?.failedTurnRetry).toBeUndefined()
+    expect(planReload(messages, null)).toBeNull()
+    expect(planReload(messages, messages.at(-1)!.id)).toBeNull()
+  })
+
+  it('protects later background turns on an explicit cut and allows a later real prompt', async () => {
+    const messages = [
+      row('u', 'user', 'do it'),
+      row('a', 'assistant', 'started'),
+      row('result', 'system', 'done', { asyncResult: 'output' }),
+      row('a2', 'assistant', 'received')
+    ]
+    const decline = vi.fn(async () => false)
+    expect(await planConfirmedReload(messages, 'a', decline)).toBeNull()
+    expect(decline).toHaveBeenCalledOnce()
+    expect(planReload(messages, 'a2')).toBeNull()
+    expect(planReload([...messages, row('next', 'user', 'go on')], null)?.text).toBe('go on')
+  })
+
+  it.each([legacy, '[Background process proc_12 heartbeat #1 — still running after 1m]'])(
+    'respects a human submission that quotes the exact legacy envelope %s',
+    text => {
+      const messages = toChatMessages([
+        { ...prompt, content: text, display_metadata: JSON.stringify({ submission_id: 'human' }) },
+        failure
+      ])
+      expect(planReload(messages, null)?.text).toBe(text)
+      expect(messages.at(-1)?.failedTurnRetry?.prompt).toBe(text)
+    }
+  )
+})
+
 describe('planConfirmedReload (#133716)', () => {
   const transcript = [
     row('u1', 'user', 'old prompt', { rowId: 11 }),

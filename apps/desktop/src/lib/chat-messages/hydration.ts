@@ -43,6 +43,9 @@ const ATTACHED_CONTEXT_MARKER_RE = /(?:^|\n)--- Attached Context ---\s*\n/
 // one that types those rows `display_kind=hidden`. It is model scaffolding,
 // not something the user wrote, so it never paints as a bubble.
 const LEGACY_HEARTBEAT_ROW_RE = /^\[Background process \S+ heartbeat #\d+ /
+const LEGACY_PROCESS_ROW_RE = /^\[IMPORTANT: Background process \S+ [\s\S]*\]$/
+const LEGACY_DELEGATION_ROW_RE = /^\[ASYNC DELEGATION (?:BATCH COMPLETE|COMPLETE|TASK FAILED) — [^\r\n\]]+\]/
+
 const CONTEXT_WARNINGS_MARKER_RE = /(?:^|\n)--- Context Warnings ---[\s\S]*$/
 const CONTEXT_REF_RE = /@(file|folder|url|image|tool|terminal):(?:"[^"\n]+"|'[^'\n]+'|`[^`\n]+`|\S+)/g
 
@@ -237,16 +240,37 @@ function displayContentForMessage(role: SessionMessage['role'], content: unknown
   return [missing.join('\n'), visibleText].filter(Boolean).join('\n\n') || visibleText
 }
 
-function transcriptContent(
-  displayKind: SessionMessage['display_kind'],
-  role: SessionMessage['role'],
-  content: string
-): string | null {
-  if (displayKind === 'hidden') {
-    return null
+// Older compactions could drop both display fields. Recover only a known delivery
+// shape. A typed /steer or an explicit human submission wins over a quoted notice.
+function withDeliveryKind(message: SessionMessage): SessionMessage {
+  if (message.role !== 'user' || (message.display_kind && message.display_kind !== 'internal_notification')) {
+    return message
   }
 
-  return role === 'user' && LEGACY_HEARTBEAT_ROW_RE.test(content.trim()) ? null : content
+  const content = message.content || message.display_content || message.text
+  const text = typeof content === 'string' ? content.trim() : ''
+
+  if (
+    !text.startsWith('[') ||
+    storedSubmissionIds(message.display_metadata).length ||
+    parseDisplayMetadata(message.display_metadata)?.presentation === 'user'
+  ) {
+    return message
+  }
+
+  if (LEGACY_HEARTBEAT_ROW_RE.test(text)) {
+    return { ...message, display_kind: 'hidden' }
+  }
+
+  if (LEGACY_PROCESS_ROW_RE.test(text)) {
+    return { ...message, display_kind: 'process_complete' }
+  }
+
+  if (LEGACY_DELEGATION_ROW_RE.test(text)) {
+    return { ...message, display_kind: 'async_delegation_complete' }
+  }
+
+  return message
 }
 
 /**
@@ -339,7 +363,7 @@ function failedTurnRetryField(
   // earlier visible prompt would rewind a different turn.
   const sourceUser = messages.slice(0, index).findLast(candidate => candidate.role === 'user')
 
-  if (!sourceUser || sourceUser.display_kind === 'hidden') {
+  if (!sourceUser || sourceUser.display_kind === 'hidden' || isMachineNotice(sourceUser.display_kind)) {
     return {}
   }
 
@@ -371,7 +395,13 @@ function failedTurnRetryField(
   }
 }
 
-function appendFailedTurnCard(result: ChatMessage[], message: SessionMessage, index: number, rowId?: number): boolean {
+function appendFailedTurnCard(
+  result: ChatMessage[],
+  message: SessionMessage,
+  index: number,
+  hiddenTurn: boolean,
+  rowId?: number
+): boolean {
   const failure = message.display_kind === 'failed_turn' ? failedTurnError(message.display_metadata) : null
 
   if (!failure) {
@@ -388,6 +418,7 @@ function appendFailedTurnCard(result: ChatMessage[], message: SessionMessage, in
     parts: [],
     pending: false,
     serverRowSpan: replacesNotice ? 1 : 0,
+    ...(hiddenTurn ? { afterHiddenPrompt: true as const } : {}),
     ...(replacesNotice && rowId !== undefined ? { rowId } : {}),
     ...failure,
     ...(message.timestamp ? { timestamp: message.timestamp } : {})
@@ -595,7 +626,8 @@ function stampSourceRow(parts: ChatMessagePart[], message: SessionMessage, rowId
   }
 }
 
-export function toChatMessages(messages: SessionMessage[]): ChatMessage[] {
+export function toChatMessages(source: SessionMessage[]): ChatMessage[] {
+  const messages = source.map(withDeliveryKind)
   const result: ChatMessage[] = []
   let pendingToolParts: ChatMessagePart[] = []
   let pendingToolTimestamp: number | undefined
@@ -819,11 +851,10 @@ export function toChatMessages(messages: SessionMessage[]): ChatMessage[] {
         ? message.display_content
         : message.content || message.text || message.context || message.name
 
-    const rawDisplayContent = transcriptContent(
-      message.display_kind,
-      message.role,
-      timelineDisplayContent(message, displayContentForMessage(message.role, content))
-    )
+    const rawDisplayContent =
+      message.display_kind === 'hidden'
+        ? null
+        : timelineDisplayContent(message, displayContentForMessage(message.role, content))
 
     const displayRole = isMachineNotice(message.display_kind) ? 'system' : message.role
 
@@ -952,7 +983,7 @@ export function toChatMessages(messages: SessionMessage[]): ChatMessage[] {
       flushPendingTools(index)
     }
 
-    if (appendFailedTurnCard(result, message, index, rowId)) {
+    if (appendFailedTurnCard(result, message, index, hiddenTurn, rowId)) {
       activeAssistantIndex = null
       emptyRow(message)
 
@@ -973,6 +1004,8 @@ export function toChatMessages(messages: SessionMessage[]): ChatMessage[] {
         ? { asyncResult: asyncResultBody(displayContentForMessage(message.role, message.content || content)) }
         : {}),
       ...(message.display_kind === 'process_complete' ? { asyncResultKind: 'process' as const } : {}),
+      ...(message.display_kind === 'async_delegation_complete' ? { asyncResultKind: 'delegation' as const } : {}),
+      ...(message.display_kind === 'failed_turn' && hiddenTurn ? { afterHiddenPrompt: true as const } : {}),
       ...pluginCardField(message),
       timestamp: earliestTimestamp(message.timestamp, ...parts.map(part => part.timestamp)),
       ...(rowId !== undefined ? { rowId } : {}),

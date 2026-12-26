@@ -12,6 +12,7 @@ import { voiceTurnId, voiceTurnKey } from '@/store/voice-spoken-lines'
 import { contentHasVisibleText, messageContentText, PROCESS_NOTIFICATION_RE } from './content'
 import { ReviewNoteGroup } from './review-note-group'
 import { receiptRows, renderedRowIds, responseKeys, TranscriptRowKeysContext } from './row-keys'
+import { threadMessageIndex } from './thread-message-index'
 import {
   finiteSeconds,
   type TurnWorkFold,
@@ -40,6 +41,26 @@ export function responseMessageRole(message: GroupMessage): string {
       : message.role === 'user' && PROCESS_NOTIFICATION_RE.test(messageContentText(message.content))
 
   return background ? 'background' : message.role
+}
+
+/** A background delivery or hidden wake has no user prompt to regenerate. */
+export function answersDeliveredResult(
+  messages: readonly (GroupMessage & { id: string })[],
+  messageId: string
+): boolean {
+  for (let index = threadMessageIndex(messages, messageId); index >= 0; index -= 1) {
+    const message = messages[index]!
+
+    if (message.role === 'user') {
+      return false
+    }
+
+    if (message.metadata?.custom?.afterHiddenPrompt || responseMessageRole(message) === 'background') {
+      return true
+    }
+  }
+
+  return false
 }
 
 /** The marker status.ts types a `review.summary` notice with (SystemMessage paints it). */

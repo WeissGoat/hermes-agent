@@ -204,6 +204,7 @@ function LocationProbe() {
 
 function Harness({
   assistant = assistantMessage(),
+  before = [userMessage()],
   connectionId,
   onBranchInNewChat,
   onCancel,
@@ -214,6 +215,7 @@ function Harness({
   isDisabled = false
 }: {
   assistant?: ThreadMessage
+  before?: ThreadMessage[]
   /** Owner connection of this chat; absent = the window's primary backend. */
   connectionId?: string
   onBranchInNewChat?: (messageId: string) => void
@@ -225,7 +227,7 @@ function Harness({
   isDisabled?: boolean
 }) {
   const runtime = useExternalStoreRuntime<ThreadMessage>({
-    messages: [userMessage(), assistant],
+    messages: [...before, assistant],
     isRunning,
     isDisabled,
     onNew: async () => {},
@@ -306,6 +308,28 @@ describe('merged hover timestamps and touch actions', () => {
 })
 
 describe('AssistantMessage branch button visibility (bug #2 fix)', () => {
+  it('disables Refresh and removes Retry for a background result without a prompt', async () => {
+    const notice = {
+      id: 'notice',
+      role: 'system',
+      content: [{ type: 'text', text: 'background process finished' }],
+      createdAt,
+      metadata: { custom: { asyncResult: 'ready', asyncResultKind: 'process' } }
+    } as unknown as ThreadMessage
+    const before = [userMessage(), notice]
+    const onReload = vi.fn(async () => {})
+    const view = render(<Harness before={before} onReload={onReload} />)
+    const refresh = await screen.findByRole('button', { name: 'Refresh' })
+    expect(refresh.hasAttribute('disabled')).toBe(true)
+    fireEvent.click(refresh)
+    expect(onReload).not.toHaveBeenCalled()
+    view.unmount()
+
+    const failed = failedMessage({ code: 'stream_drop', layer: 'streaming', retryable: true })
+    render(<Harness assistant={failed} before={before} onReload={onReload} />)
+    expect(screen.queryByRole('button', { name: en.assistant.thread.errorRetry })).toBeNull()
+  })
+
   it('reloads once from either desktop or touch Refresh', async () => {
     $touchPointer.set(true)
     const onReload = vi.fn(async () => {})

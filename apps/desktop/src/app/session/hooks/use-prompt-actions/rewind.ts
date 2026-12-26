@@ -807,23 +807,31 @@ export interface ReloadPlan {
   userIndex: number
 }
 
+// A result or a hidden wake starts its own turn. Scanning past it would resubmit
+// someone else's prompt and silently archive everything since that prompt.
+function startsTurn(message: ChatMessage): boolean {
+  return (
+    message.role === 'user' ||
+    Boolean(message.afterHiddenPrompt) ||
+    (message.role === 'system' && (message.asyncResult !== undefined || message.asyncResultKind !== undefined))
+  )
+}
+
 /** The user turn to re-run for a reload from `parentId` (or the last turn). */
 export function planReload(messages: ChatMessage[], parentId: null | string): null | ReloadPlan {
   const parentIndex = parentId ? messages.findIndex(m => m.id === parentId) : messages.length - 1
 
-  const userBack =
-    parentIndex >= 0 ? [...messages.slice(0, parentIndex + 1)].reverse().findIndex(m => m.role === 'user') : -1
+  const userIndex = messages.slice(0, parentIndex + 1).findLastIndex(startsTurn)
+  const userMessage = messages[userIndex]
 
-  if (userBack < 0) {
+  if (!userMessage || !isVisibleUserMessage(userMessage)) {
     return null
   }
 
-  const userIndex = parentIndex - userBack
-  const userMessage = messages[userIndex]
-  const text = userMessage ? chatMessageText(userMessage).trim() : ''
-  const attachmentRefs = userMessage?.attachmentRefs ?? []
+  const text = chatMessageText(userMessage).trim()
+  const attachmentRefs = userMessage.attachmentRefs ?? []
 
-  if (!userMessage || (!text && !attachmentRefs.length)) {
+  if (!text && !attachmentRefs.length) {
     return null
   }
 
@@ -896,7 +904,7 @@ async function confirmIfDeepCut<P extends { truncateOrdinal: number | undefined 
   anchorIndex: number,
   confirmDeep: () => Promise<boolean>
 ): Promise<null | (P & { confirmDeepTruncate: boolean })> {
-  if (plan.truncateOrdinal === undefined || !messages.some((m, i) => i > anchorIndex && isVisibleUserMessage(m))) {
+  if (plan.truncateOrdinal === undefined || !messages.some((m, i) => i > anchorIndex && !m.hidden && startsTurn(m))) {
     return { ...plan, confirmDeepTruncate: false }
   }
 
@@ -905,7 +913,7 @@ async function confirmIfDeepCut<P extends { truncateOrdinal: number | undefined 
 
 /** Optimistic reload state: keep the user turn, hide the branch's assistants. */
 export function applyReloadOptimistic(state: ClientSessionState, plan: ReloadPlan): ClientSessionState {
-  const nextUserIndex = state.messages.findIndex((m, i) => i > plan.userIndex && m.role === 'user')
+  const nextUserIndex = state.messages.findIndex((m, i) => i > plan.userIndex && startsTurn(m))
   const end = nextUserIndex < 0 ? state.messages.length : nextUserIndex
   // The rewind archives the refused user row and its error. The new prompt
   // needs the SAME optimistic identity as the new wire submission; keeping

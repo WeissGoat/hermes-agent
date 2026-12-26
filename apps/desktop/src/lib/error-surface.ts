@@ -597,7 +597,24 @@ function endpointActions(surface: ErrorSurface, key: ErrorCardKey): ErrorCardAct
   return null
 }
 
-export function errorCardActions(surface: ErrorSurface | null | undefined): ErrorCardActions {
+// Each of these actions calls reload, including the ones that change a setting first.
+const RERUN_ACTIONS = new Set<ErrorActionId>(['retry', 'retry_at_reset', 'switch_to_model', 'use_credits'])
+
+export function errorCardActions(surface: ErrorSurface | null | undefined, canRerun = true): ErrorCardActions {
+  const actions = rawErrorCardActions(surface)
+
+  if (canRerun) {
+    return actions
+  }
+
+  const [primary, secondary] = [actions.primary, actions.secondary].filter((action): action is ErrorActionId =>
+    Boolean(action && !RERUN_ACTIONS.has(action))
+  )
+
+  return { primary: primary ?? null, secondary }
+}
+
+function rawErrorCardActions(surface: ErrorSurface | null | undefined): ErrorCardActions {
   if (!surface) {
     return { primary: 'retry' }
   }
