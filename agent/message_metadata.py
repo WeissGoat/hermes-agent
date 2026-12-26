@@ -218,9 +218,18 @@ def typed_ask_fields(msg: Mapping[str, Any]) -> Optional[dict]:
 
 
 def replay_metadata_fields(msg: Mapping[str, Any]) -> dict:
-    """``scaffolding_replay_fields`` plus the typed-ask stamp (``previous_message`` must not read a
-    multimodal turn's flattened injected context back)."""
+    """Keep the producer of a typed user row across gateway replay and re-compaction.
+
+    Background deliveries use the provider's user role. Losing their provenance here
+    makes the next compaction persist them as prompts. Wire copies strip both fields.
+    """
     fields = scaffolding_replay_fields(msg)
+    if msg.get("role") == "user":
+        kind, metadata = msg.get("display_kind"), msg.get("display_metadata")
+        if kind:
+            fields["display_kind"] = kind
+        if isinstance(metadata, dict) and (kind or metadata.keys() & {"submission_id", "submission_ids", "presentation"}):
+            fields["display_metadata"] = dict(metadata)
     if (typed := typed_ask_text(msg)) is not None:
         fields["display_metadata"] = {**fields.get("display_metadata", {}), TYPED_ASK: typed}
     return fields

@@ -398,6 +398,11 @@ MAX_ITERATIONS_SUMMARY_REQUEST = (
     "summarizing what you've found and accomplished so far, without calling any more tools."
 )
 _BACKGROUND_PROCESS_NOTIFICATION_PREFIX = "[IMPORTANT: Background process "
+# Older gateway compactions dropped the producer on otherwise intact background deliveries.
+_LEGACY_DELIVERY = re.compile(
+    r"\[Background process \S+ heartbeat #\d+ "
+    r"|\[ASYNC DELEGATION (?:BATCH COMPLETE|COMPLETE|TASK FAILED) — [^\r\n\]]+\]"
+)
 # Opening of an async_rewake hook's wake notice (agent/completion_notices/rendering.py renders it).
 # The one source for every check that must never read the hook's text as words the user typed.
 HOOK_WAKE_PREFIX = "[IMPORTANT: Shell hook wake."
@@ -574,12 +579,16 @@ def _has_compressed_summary_metadata(message: Any) -> bool:
 
 
 def _is_synthetic_compression_user_turn(message: Any) -> bool:
-    """Recognize internal user-role rows by content marker (the store drops metadata)."""
+    """Recognize runtime scaffolding, including delivery envelopes on legacy untyped rows."""
     if not isinstance(message, dict) or message.get("role") != "user":
         return False
     if _is_context_summary_message(message):
         return True
     text = _content_text_for_contains(message.get("content")).strip()
+    if text.startswith(_BACKGROUND_PROCESS_NOTIFICATION_PREFIX) or _LEGACY_DELIVERY.match(text):
+        metadata = message.get("display_metadata")
+        return not (isinstance(metadata, dict) and (
+            metadata.get("presentation") == "user" or metadata.get("submission_id") or metadata.get("submission_ids")))
     return text in {
         COMPRESSION_CONTINUATION_USER_CONTENT, _LEGACY_COMPRESSION_CONTINUATION_USER_CONTENT,
         MAX_ITERATIONS_SUMMARY_REQUEST, _CODEX_INCOMPLETE_NUDGE, _CODEX_ACK_CONTINUATION_NUDGE,
@@ -587,7 +596,7 @@ def _is_synthetic_compression_user_turn(message: Any) -> bool:
         _LENGTH_CONTINUATION_NETWORK_STUB, _LEGACY_LENGTH_CONTINUATION_NETWORK_STUB,
         _LENGTH_CONTINUATION_OUTPUT_LIMIT,
     } or text.startswith((
-        _BACKGROUND_PROCESS_NOTIFICATION_PREFIX, HOOK_WAKE_PREFIX, TODO_INJECTION_HEADER + "\n",
+        HOOK_WAKE_PREFIX, TODO_INJECTION_HEADER + "\n",
         _LENGTH_CONTINUATION_DROPPED_TOOLS_PREFIX,
     ))
 
@@ -796,10 +805,13 @@ def split_user_originated_turn(message: Any) -> tuple[Optional[dict[str, Any]], 
 
     for key in (
         COMPRESSED_SUMMARY_METADATA_KEY, COMPRESSED_SUMMARY_HAS_USER_TURN_KEY, MICRO_COMPACT_MARKER_KEY,
-        _DB_PERSISTED_MARKER, *(("_row_id",) if is_summary else ()), "display_kind", "display_metadata",
+        _DB_PERSISTED_MARKER, *(("_row_id",) if is_summary else ()), "display_kind",
     ):
         candidate.pop(key, None)
-    carrier_metadata = message.get("display_metadata")
+    # Check the producer before projecting away its submission identity.
+    if not _is_real_user_turn(candidate):
+        return handoff, None
+    carrier_metadata = candidate.pop("display_metadata", None)
     if isinstance(carrier_metadata, dict):
         durable_metadata = {
             key: copy.deepcopy(carrier_metadata[key]) for key in SUMMARY_CARRIER_DURABLE_DISPLAY_METADATA_KEYS if key in carrier_metadata
@@ -807,8 +819,6 @@ def split_user_originated_turn(message: Any) -> tuple[Optional[dict[str, Any]], 
         if durable_metadata:
             candidate["display_metadata"] = durable_metadata
     drop_stale_api_content(candidate)
-    if not _is_real_user_turn(candidate):
-        return handoff, None
     return handoff, candidate
 
 

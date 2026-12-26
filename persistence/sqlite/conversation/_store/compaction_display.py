@@ -24,7 +24,9 @@ def carried_text(conn, session_id: str, messages: list[dict[str, Any]]) -> dict[
     if not uids:
         return {}
     rows = conn.execute(
-        "SELECT message_uid, role, timestamp, display_kind, content FROM messages "
+        "SELECT message_uid, role, timestamp, display_kind, content, "
+        "CASE WHEN role = 'user' AND display_kind IS NOT NULL THEN display_metadata END AS display_metadata "
+        "FROM messages "
         "WHERE session_id = ? AND active = 1 AND message_uid IN (SELECT value FROM json_each(?)) "
         "AND _compressed_summary = 0 AND tool_calls IS NULL AND content IS NOT NULL",
         (session_id, json.dumps(uids)))
@@ -34,11 +36,20 @@ def carried_text(conn, session_id: str, messages: list[dict[str, Any]]) -> dict[
 def durable_copy(msg: dict[str, Any], originals: dict[str, Any], timestamp: float) -> dict[str, Any]:
     """Override the insert only, never the live model dict or an actual edit."""
     original = originals.get(msg["message_uid"])
-    if (original is not None and original["role"] == msg.get("role") and original["timestamp"] == timestamp
-            and original["display_kind"] == msg.get("display_kind") != STEER_DISPLAY_KIND
-            and not msg.get("_compressed_summary") and not msg.get("tool_calls")
-            and isinstance(original["content"], str) and original["content"] != msg.get("content")
-            and original["content"].strip() == msg.get("content")):
+    if (original is None or original["role"] != msg.get("role") or original["timestamp"] != timestamp
+            or msg.get("_compressed_summary") or msg.get("tool_calls") or not isinstance(original["content"], str)):
+        return msg
+    kind = original["display_kind"]
+    stripped = original["content"] != msg.get("content")
+    if stripped and (kind == STEER_DISPLAY_KIND or original["content"].strip() != msg.get("content")):
+        return msg
+    # Engines may return just the model view. Only an unchanged carry of the same
+    # active user row can inherit its producer. An explicit reclassification wins.
+    if original["role"] == "user" and kind and msg.get("display_kind") in (None, kind):
+        msg = {**msg, "display_kind": kind}
+        if msg.get("display_metadata") is None and original["display_metadata"] is not None:
+            msg["display_metadata"] = original["display_metadata"]
+    if stripped and kind == msg.get("display_kind"):
         return {**msg, "content": original["content"]}
     return msg
 
