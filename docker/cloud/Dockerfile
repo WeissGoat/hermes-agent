@@ -42,6 +42,7 @@ RUN printf '#!/bin/sh\nexec /opt/cloud-tools/bin/python "$@"\n' >/usr/local/bin/
 COPY --chmod=0644 tools/send_message_tool.py /opt/hermes/tools/
 COPY --chmod=0644 docker/cloud/compose-entrypoint.py /opt/hermes/docker/cloud/
 COPY --chmod=0644 docker/cloud/root_home.py /opt/hermes/docker/cloud/
+COPY --chmod=0644 hermes_constants.py /opt/hermes/
 COPY --chmod=0755 docker/stage2-hook.sh /opt/hermes/docker/
 COPY --chmod=0755 docker/hermes-exec-shim.sh /opt/hermes/bin/hermes
 COPY --chmod=0755 docker/s6-rc.d/dashboard/run /etc/s6-overlay/s6-rc.d/dashboard/run

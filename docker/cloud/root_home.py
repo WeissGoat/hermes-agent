@@ -11,6 +11,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 from hermes_constants import PROFILE_ID_RE, named_profile_has_servable_identity, named_profile_is_deleted
+from hermes_cli.container_boot import _STALE_RUNTIME_FILES
 from pm.environments import install_key
 
 
@@ -56,6 +57,14 @@ def prepare(home, *, named=False, parent_volume=None):
             raise RuntimeError(f"refusing to change a separately mounted profile: {home}")
         own(fd, 0, gid, 0o750)
 
+    # The next boot hook runs as hermes and cannot unlink a previous PID
+    # namespace's files here. Apply its exact list before any services start.
+    for name in _STALE_RUNTIME_FILES:
+        stale = home / name
+        if os.path.lexists(stale):
+            with checked(stale, mount=volume):
+                stale.unlink()
+
     if named and os.path.lexists(home / "profile.yaml"):
         with checked(home / "profile.yaml", mount=volume) as fd:
             own(fd, 0, gid, 0o640)
@@ -71,11 +80,13 @@ def prepare(home, *, named=False, parent_volume=None):
             own(fd, uid, gid, mode)
         return path
 
-    def shared(path, mode=0o600, *, owner=uid, template=None):
+    def shared(path, mode=0o600, *, owner=uid, template=None, initial=None):
         try:
             with path.open("xb") as target:
                 if template and template.is_file():
                     target.write(template.read_bytes())
+                elif initial is not None:
+                    target.write(initial)
         except FileExistsError:
             pass
         with checked(path, mount=volume) as fd:
@@ -142,8 +153,11 @@ def prepare(home, *, named=False, parent_volume=None):
     if not os.path.lexists(home / "SOUL.md"):
         shared(home / "SOUL.md", 0o640, template=install / "docker/SOUL.md")
 
-    if os.path.lexists(home / "auth.json"):
-        shared(home / "auth.json")
+    # Atomic credential writes preserve an existing owner. Supply that owner
+    # before the first root write, unless stage2 still has a bootstrap to seed.
+    auth = home / "auth.json"
+    if named or os.path.lexists(auth) or not os.environ.get("HERMES_AUTH_JSON_BOOTSTRAP"):
+        shared(auth, initial=b'{"providers":{}}\n')
 
     # Keep the original DB paths. Only initialize absent stores, away from the
     # live filename. An empty state.db trips Hermes' corruption recovery.

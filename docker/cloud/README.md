@@ -24,6 +24,16 @@ For an upgrade rehearsal use a separate data directory, a temporary writable pro
 
 仅在以 root 启动并显式设置 `HERMES_RUN_AS_ROOT=1` 时启用。启动阶段将数据卷顶层设为 `root:hermes 0750`，保留官方的控制套接字、属主和对端 UID 校验。不要用 `HERMES_HOME_MODE` 覆盖这一权限。只为服务所需的路径设置权限，不递归修改工作区或业务挂载。若受管文件指向其他挂载、非预期链接或硬链接，启动会报错并停止。
 
+凭证池在选取账号时可能写入 `auth.json`。保存凭证时保留启动脚本已准备好的主目录和受管 Profile 目录的 `0750` 权限，凭证文件仍为 `0600`。验证时应在写入凭证后用 Dashboard 查询会话列表，仅检查首页无法发现目录访问错误。
+
+启动脚本为首次写入的凭证文件准备 Dashboard 属主，保留已有凭证和首次启动时的环境变量导入流程。它还会在服务启动前清理上个容器遗留的 `gateway.pid`、`processes.json`，因此只应在容器初始化阶段运行。
+
+## 共享工作区的 Python 环境
+
+在宿主机与容器共用项目目录时，将 `UV_PROJECT_ENVIRONMENT=.venv-hermes` 放在 Hermes 服务的 Compose 环境变量中，参见 [compose.candidate.yaml](compose.candidate.yaml)。相对路径由 uv 按各项目根目录解析。容器内的 `uv run` 和 `uv sync` 使用各项目的 `.venv-hermes`，宿主机继续使用 `.venv`。显式指定解释器的脚本也要选用对应环境。更新后重建容器，分别在两侧的项目目录执行 `uv run --no-sync python -c "import sys; print(sys.executable)"`，确认两侧解释器路径不同。初次创建环境时使用项目的锁文件。
+
+## Dashboard 与数据卷
+
 首次使用前先停掉同一数据卷的写入进程并备份完整目录，包含隐藏文件、链接和权限信息。启动脚本把 `config.yaml`、`.env`、`spawn-ledger.json` 移到数据卷内的 `.dashboard/` 私有目录，并在原路径建立相对软链接。这样 Dashboard 可以原子保存，数据卷顶层仍只允许 root 写入。Compose 预设会在目录准备好之后写入。配置和凭证能影响 root 网关执行的内容，请将 Dashboard 访问权限限定给可信管理员。
 
 每次容器启动时，脚本也为 `profiles/` 下使用主网关的有效账号准备配置、凭证、备份目录和会话库。新建账号在下一次容器启动时生效。独立网关、已删除账号、临时空目录、链接目录和单独挂载的 Profile 不参与迁移。脚本保留各账号自己的配置和凭证，Dashboard 服务用户因此能访问这些账号的私有数据。只在账号同属可信管理员时使用此模式。

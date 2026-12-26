@@ -913,8 +913,30 @@ def profile_cli_selector() -> str:
     return "-p default " if sticky and sticky != "default" else ""
 
 
+def _shared_gateway_home(parent: Path) -> bool:
+    """Recognize only a 0750 home already prepared by docker/cloud/root_home.py."""
+    if os.environ.get("HERMES_RUN_AS_ROOT") != "1":
+        return False
+    root = get_default_hermes_root()
+    if parent != root and not (
+        parent.parent == root / "profiles" and parent.name != "default" and PROFILE_ID_RE.fullmatch(parent.name)
+    ):
+        return False
+    try:
+        node = parent.stat()
+        dashboard = (parent / ".dashboard").lstat()
+        return (
+            node.st_uid == 0 and stat.S_IMODE(node.st_mode) == 0o750
+            and stat.S_ISDIR(dashboard.st_mode) and dashboard.st_uid != 0
+            and node.st_gid == dashboard.st_gid
+            and (parent / "config.yaml").readlink() == Path(".dashboard/config.yaml")
+        )
+    except OSError:
+        return False
+
+
 def secure_parent_dir(path: Path) -> None:
-    """Chmod ``0o700`` on *path*'s parent, refusing ``/`` and top-level dirs (misresolved HERMES_HOME)."""
+    """Tighten a private store's parent, retaining traversal for a managed root gateway home."""
     parent = path.parent.resolve()
     if parent == Path("/") or len(parent.parts) < 3:
         return
@@ -929,6 +951,10 @@ def secure_parent_dir(path: Path) -> None:
             "hermes-agent install directory (%s). Credential files are "
             "normally stored under the hermes home directory instead.", parent, _INSTALL_ROOT,
         )
+        return
+    # Credential-pool counters are saved on normal requests. Keep the existing
+    # shared mode without granting any new access. The file itself stays 0600.
+    if _shared_gateway_home(parent):
         return
     with contextlib.suppress(OSError):
         os.chmod(parent, 0o700)

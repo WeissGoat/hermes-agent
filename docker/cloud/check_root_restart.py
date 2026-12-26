@@ -93,6 +93,13 @@ def probe(boot):
             return json.load(response)
 
     assert api("status")["gateway_running"]
+    # Exercise the real pool write path before reading sessions via the Dashboard.
+    from hermes_cli.auth import _auth_store_lock, _load_auth_store, _save_auth_store
+
+    with _auth_store_lock():
+        _save_auth_store(_load_auth_store())
+    assert identity(home) == (0, 10000, 0o750)
+    assert identity(home / "auth.json") == (10000, 10000, 0o600)
     assert api("config")["agent"]["max_turns"] == 250 + boot
     assert api("config", {"config": {"agent": {"max_turns": 251 + boot}}})["ok"]
     assert api("config")["agent"]["max_turns"] == 251 + boot
@@ -164,6 +171,7 @@ def exercise(image, scratch):
         mode = "ro" if i == 2 else "rw"
         mounts.extend(["-v", f"{folder}:/opt/data/{mount}:{mode}"])
     command = ["docker", "run", "--detach", "--network=none", "--cpus=1.25", "--memory=1500m",
+               "-e", "UV_PROJECT_ENVIRONMENT=.venv-hermes",
                *mounts, "-e", "HERMES_DASHBOARD_SESSION_TOKEN", "-e", "HERMES_RUN_AS_ROOT=1", "-e", "HERMES_GATEWAY_NO_SUPERVISE=1",
                "-e", "HERMES_DASHBOARD=1", "-e", "HERMES_DASHBOARD_HOST=127.0.0.1", "--entrypoint", PYTHON,
                image, "/opt/hermes/docker/cloud/compose-entrypoint.py", "cloud-zh", "gateway", "run", "--no-supervise"]
@@ -186,7 +194,8 @@ def exercise(image, scratch):
         logs = subprocess.check_output(["docker", "logs", container], stderr=subprocess.STDOUT, text=True)
         for error in ("Permission denied", "unsafe_control_", "StoreUnavailable", "schema reconcile of state.db failed",
                       "state.db was empty or damaged", "spawn ledger lock unavailable"):
-            assert error not in logs, error
+            failures = [line for line in logs.splitlines() if error in line]
+            assert not failures, failures[:3]
     except BaseException:
         subprocess.run(["docker", "logs", "--tail", "40", container])
         raise

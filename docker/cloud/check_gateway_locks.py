@@ -14,7 +14,8 @@ if not any(line.split()[1:3] == [str(home), "tmpfs"] for line in Path("/proc/mou
 marker = home / "home/.hermes/workspace/project"
 marker.mkdir(parents=True)
 os.chown(marker, 1234, 2345)
-from hermes_constants import profile_tombstone_path
+from hermes_constants import profile_tombstone_path, secure_parent_dir
+from hermes_cli.auth import _save_auth_store
 
 profiles = home / "profiles"
 profiles.mkdir()
@@ -38,9 +39,26 @@ for boot in range(3):
         (profile / "profile.yaml").write_text("description: Test\n")
         (profile / "config.yaml").write_text("agent: {max_turns: 250}\n")
         (profile / ".env").write_text("EXAMPLE=test\n")
+    (home / "gateway.pid").write_text("42")
+    (profiles / "bot-one/processes.json").write_text("{}")
     subprocess.run([sys.executable, "-I", "/opt/hermes/docker/cloud/root_home.py", str(home)], check=True)
+    assert not (home / "gateway.pid").exists()
+    assert not (profiles / "bot-one/processes.json").exists()
     assert home.stat().st_uid == 0 and stat.S_IMODE(home.stat().st_mode) == 0o750
     assert (marker.stat().st_uid, marker.stat().st_gid) == (1234, 2345)
+    # Pool selection persists counters even for a single credential. A write
+    # between boots must preserve traversal for the unprivileged Dashboard.
+    for managed in (home, profiles / "bot-one"):
+        target = managed / "auth.json"
+        _save_auth_store({"providers": {}}, target_path=target)
+        assert target.stat().st_uid == (managed / ".dashboard").stat().st_uid
+        assert stat.S_IMODE(target.stat().st_mode) == 0o600
+        assert stat.S_IMODE(managed.stat().st_mode) == 0o750, managed
+    private = home / "private-test"
+    private.mkdir(exist_ok=True)
+    private.chmod(0o750)
+    secure_parent_dir(private / "auth.json")
+    assert stat.S_IMODE(private.stat().st_mode) == 0o700
     for ignore in ("empty", "removed", "standalone", ".staging", "alias"):
         assert not (profiles / ignore / ".dashboard").exists()
     for child in ("bot-one", "late_bot")[:boot + 1]:

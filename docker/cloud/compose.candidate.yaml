@@ -5,4 +5,5 @@ services:
     build: !reset null
     entrypoint: ["/opt/hermes/.venv/bin/python", "/opt/hermes/docker/cloud/compose-entrypoint.py", "cloud-zh"]
     environment:
+      UV_PROJECT_ENVIRONMENT: .venv-hermes
       PATH: /opt/hermes/bin:/opt/data/.local/bin:/opt/hermes/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
