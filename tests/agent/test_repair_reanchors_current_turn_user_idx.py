@@ -23,6 +23,31 @@ def _agent(tmp_path, monkeypatch):
                    quiet_mode=True, skip_context_files=True, skip_memory=True)
 
 
+def test_old_cron_cards_stay_in_history_and_out_of_the_next_request(tmp_path, monkeypatch):
+    from agent.turn_context import _reset_per_turn_agent_state, build_api_messages
+    from session_rules.turns import repair_message_sequence, user_indices
+
+    agent = _agent(tmp_path, monkeypatch)
+    try:
+        _reset_per_turn_agent_state(agent)
+        rows = [{"role": "user", "content": f"report {n}", "display_kind": "internal_notification",
+                 "display_metadata": {"completion_note": [f'["cron","route","{n}"]']},
+                 "message_uid": f"note-{n}"} for n in range(41)]
+        rows.append({"role": "user", "content": "check progress", "display_metadata": {"submission_id": "ask"}})
+        assert repair_message_sequence(agent, rows) == 0
+        assert user_indices(rows) == [41]
+        wire, _ = build_api_messages(agent, rows, current_turn_user_idx=41, ext_prefetch_cache=None,
+                                     plugin_user_context=None, active_system_prompt="")
+        assert [m["content"] for m in wire] == ["check progress"]
+        assert len(rows) == 42 and rows[-1]["content"] == "check progress"
+        rows[0].update(display_kind="process_complete", display_metadata={"completion_note": ['["process","job"]']})
+        wire, _ = build_api_messages(agent, rows, current_turn_user_idx=41, ext_prefetch_cache=None,
+                                     plugin_user_context=None, active_system_prompt="")
+        assert [m["content"] for m in wire] == ["report 0", "check progress"]
+    finally:
+        agent._session_db.close()
+
+
 def test_prepare_iteration_reanchors_after_the_repair_merges_rows(tmp_path, monkeypatch):
     from agent.turn_context import _reset_per_turn_agent_state
     from agent.turn_iteration_prep import prepare_iteration
@@ -294,6 +319,11 @@ def test_generated_turns_select_the_current_row_by_identity_only(data: st.DataOb
             agent.close()
             agent._session_db.close()
             close_stores_under(home)
+            # Windows cannot unlink per-example log locks. The first example
+            # can own the launch logger itself, not just a routed profile.
+            import hermes_logging
+            hermes_logging._reset_queued_handlers()
+            hermes_logging._logging_initialized = False
 
 
 def test_run_conversation_keeps_history_when_the_turn_merges_after_a_notice(tmp_path, monkeypatch):

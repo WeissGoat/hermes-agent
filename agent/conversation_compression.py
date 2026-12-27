@@ -2930,7 +2930,11 @@ def _fold_todo_snapshot(agent: Any, compressed: list) -> None:
                 _tail["_todo_snapshot_synthetic"] = True
                 merged = True
         if not merged:
-            compressed.append({"role": "user", "content": todo_snapshot, "_todo_snapshot_synthetic": True})
+            from session_rules.turns import is_delivery_row
+            # A delivery can open the current turn. Its preserved plan belongs to
+            # the history before that opener, never to the returned response suffix.
+            at = len(compressed) - 1 if _tail and is_delivery_row(_tail) else len(compressed)
+            compressed.insert(at, {"role": "user", "content": todo_snapshot, "_todo_snapshot_synthetic": True})
 
 
 def _rebuild_system_prompt_at_boundary(agent: Any, system_message: str) -> str:

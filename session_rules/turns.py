@@ -16,6 +16,7 @@ from typing import Any, Optional
 from uuid import uuid4
 
 from persistence.conversation.messages import CONTENT_JSON_PREFIX, CONTENT_REFUSED_DISPLAY_KIND
+from session_rules.display_kinds import MACHINERY_DISPLAY_KINDS
 from session_rules.recovery import project_partial_batches
 from session_rules.replay_blocks import (
     ORDERED_REPLAY_SIDECARS, carry_into_codex_items, carry_into_ordered_sidecar, resync_ordered_sidecar,
@@ -402,6 +403,7 @@ _BACKGROUND_PROCESS_NOTIFICATION_PREFIX = "[IMPORTANT: Background process "
 _LEGACY_DELIVERY = re.compile(
     r"\[Background process \S+ heartbeat #\d+ "
     r"|\[ASYNC DELEGATION (?:BATCH COMPLETE|COMPLETE|TASK FAILED) — [^\r\n\]]+\]"
+    r"|Cronjob Response: [^\r\n]+\r?\n\(job_id: [\w-]+\)\r?\n-{5,}(?:\r?\n|$)"
 )
 # Opening of an async_rewake hook's wake notice (agent/completion_notices/rendering.py renders it).
 # The one source for every check that must never read the hook's text as words the user typed.
@@ -578,6 +580,49 @@ def _has_compressed_summary_metadata(message: Any) -> bool:
     return isinstance(message, dict) and bool(message.get(COMPRESSED_SUMMARY_METADATA_KEY))
 
 
+def _explicit_submission(metadata: Any) -> bool:
+    return isinstance(metadata, dict) and bool(
+        metadata.get("presentation") == "user" or metadata.get("submission_id") or metadata.get("submission_ids"))
+
+
+def is_passive_cron_note(message: Mapping[str, Any]) -> bool:
+    """Only a scheduler receipt can suppress a delivery on the model copy. Never use the text for this."""
+    if message.get("role") != "user" or message.get("display_kind") != "internal_notification":
+        return False
+    metadata = message.get("display_metadata")
+    if not isinstance(metadata, dict) or _explicit_submission(metadata):
+        return False
+    identities = metadata.get("completion_note")
+    if not isinstance(identities, list) or not identities:
+        return False
+    for identity in identities:
+        try:
+            parts = json.loads(identity)
+        except (TypeError, ValueError):
+            return False
+        if not isinstance(parts, list) or not parts or parts[0] != "cron":
+            return False
+    return True
+
+
+def is_delivery_row(message: dict) -> bool:
+    """Typed async deliveries or intact legacy envelopes, respecting explicit submissions."""
+    if message.get("role") != "user":
+        return False
+    if message.get("display_kind") in MACHINERY_DISPLAY_KINDS:
+        return True
+    metadata = message.get("display_metadata")
+    if _explicit_submission(metadata):
+        return False
+    if isinstance(metadata, dict) and metadata.get("completion_note"):
+        return True
+    content = message.get("content")
+    if not isinstance(content, str):
+        return False
+    text = content.lstrip()
+    return text.startswith(_BACKGROUND_PROCESS_NOTIFICATION_PREFIX) or bool(_LEGACY_DELIVERY.match(text))
+
+
 def _is_synthetic_compression_user_turn(message: Any) -> bool:
     """Recognize runtime scaffolding, including delivery envelopes on legacy untyped rows."""
     if not isinstance(message, dict) or message.get("role") != "user":
@@ -586,9 +631,7 @@ def _is_synthetic_compression_user_turn(message: Any) -> bool:
         return True
     text = _content_text_for_contains(message.get("content")).strip()
     if text.startswith(_BACKGROUND_PROCESS_NOTIFICATION_PREFIX) or _LEGACY_DELIVERY.match(text):
-        metadata = message.get("display_metadata")
-        return not (isinstance(metadata, dict) and (
-            metadata.get("presentation") == "user" or metadata.get("submission_id") or metadata.get("submission_ids")))
+        return not _explicit_submission(message.get("display_metadata"))
     return text in {
         COMPRESSION_CONTINUATION_USER_CONTENT, _LEGACY_COMPRESSION_CONTINUATION_USER_CONTENT,
         MAX_ITERATIONS_SUMMARY_REQUEST, _CODEX_INCOMPLETE_NUDGE, _CODEX_ACK_CONTINUATION_NUDGE,
@@ -1570,6 +1613,9 @@ def _merge_consecutive_users(messages: list[dict]) -> tuple[list[dict], int]:
         if (
             prev is not None and prev.get("role") == "user"
             and isinstance(msg, dict) and msg.get("role") == "user"
+            # Keep producer IDs, receipts and the human input independently addressable.
+            # Provider alternation is repaired on copies, never by welding deliveries into history.
+            and not is_delivery_row(prev) and not is_delivery_row(msg)
             # A summary carrier followed by a new user row is a deliberate durable shape after
             # retry/rewind; never mutate the persisted carrier (sanitizers merge copies later).
             and split_user_originated_turn(prev)[0] is None

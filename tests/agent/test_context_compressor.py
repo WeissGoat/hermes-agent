@@ -46,6 +46,21 @@ def compressor():
     return c
 
 
+@pytest.mark.parametrize("mode", ["lean", "legacy"])
+def test_passive_cron_notes_stay_out_of_the_summary_request(compressor, fake_llm, mode):
+    compressor.tail_mode = mode
+    rows = [{"role": "user", "content": "scheduler-only-9081", "display_kind": "internal_notification",
+             "display_metadata": {"completion_note": ['["cron","route","job"]']}},
+            {"role": "user", "content": "worker-ready-4423", "display_kind": "process_complete"},
+            {"role": "user", "content": "actual-ask-1392", "display_metadata": {"submission_id": "typed"}}]
+    fake_llm.push_aux(Text("## Progress\nWork is in progress."))
+    assert compressor._generate_summary(rows)
+    request = json.dumps(fake_llm.aux_requests()[0])
+    assert "scheduler-only-9081" not in request
+    assert "worker-ready-4423" in request and "actual-ask-1392" in request
+    assert rows[0]["content"] == "scheduler-only-9081"
+
+
 # Captured user_response values from real imports of clarify_tool and both headless
 # callbacks at bc7f58f3b0270f62aafc9283f57887b25d560e9b (before response status).
 # Inputs: question="Deploy, really?", choices=["staging, canary", "production"],
