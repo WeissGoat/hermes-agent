@@ -27,8 +27,11 @@ async def test_agent_loop_returns_to_the_dispatching_desktop(tmp_path, monkeypat
             action = "status"  # still waiting for a worker
         policy = policy_for_source(gateway.runner, source)
         enabled = policy_turn_toolsets(authority, policy, policy.config(authority, secrets=False), source.chat_id)
+        args = {"action": action}
+        if action == "start" and profile == "secondary":
+            args["interval_minutes"] = 7
         result = await asyncio.to_thread(handle_function_call, "tool_call",
-                                         {"name": "loop_manage", "arguments": {"action": action}},
+                                         {"name": "loop_manage", "arguments": args},
                                          enabled_toolsets=enabled)
         results.append(json.loads(result))
         return {"final_response": "ok", "history_offset": len(history), "agent_persisted": False,
@@ -48,7 +51,8 @@ async def test_agent_loop_returns_to_the_dispatching_desktop(tmp_path, monkeypat
         assert results and results[0].get("changed"), results
         with owner_scope(authority):
             state = await asyncio.to_thread(load_loop, sid)
-            assert state.interval_seconds == 600 and state.next_due_at > time.time()
+            assert state.interval_seconds == (420 if profile == "secondary" else 900)
+            assert state.next_due_at > time.time()
             assert state.route["platform"] == "local"
             # Advance only the test row. The gateway still claims and admits the real tick.
             before = time.time()
@@ -62,7 +66,7 @@ async def test_agent_loop_returns_to_the_dispatching_desktop(tmp_path, monkeypat
             if profile == "secondary":
                 rearmed = await asyncio.to_thread(load_loop, sid)
                 assert rearmed.status == "active" and not rearmed.awaiting_response
-                assert before + 600 <= rearmed.next_due_at <= time.time() + 600
+                assert before + 420 <= rearmed.next_due_at <= time.time() + 420
                 event = gateway.process_event(authority, sid, "completion", exit_code=0)
                 assert await gateway.runner._deliver_completion_notification("[worker finished]", event)
                 await gateway.settled(authority, sid, 3)

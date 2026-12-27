@@ -1354,6 +1354,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # on the user's clock; self-paced (no interval) starts at the floor and backs off exponentially
     # while replies stop changing.
     "loops": {
+        "progress_interval_minutes": 15,  # Default for new agent-managed checks only.
         "min_interval_seconds": 30,  # smallest fixed interval; tighter cadences raised to it
         "max_ticks": 100,  # auto-pause after this many wakeups unless --times set; 0 = unlimited
         "self_paced_floor_seconds": 60,  # Self-paced cadence bounds (seconds).

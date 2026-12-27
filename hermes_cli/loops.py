@@ -172,6 +172,14 @@ def min_interval_seconds() -> int:
     return _config_int("min_interval_seconds", DEFAULT_MIN_INTERVAL_SECONDS, 5)
 
 
+def _progress_seconds(minutes: int | None) -> int:
+    """Only progress checks use this default. Manual /loop intervals remain independent."""
+    if minutes is None:
+        configured = _loops_config().get("progress_interval_minutes")
+        minutes = configured if type(configured) is int and 0 < configured < 2**31 else 15
+    return max(minutes * 60, min_interval_seconds())
+
+
 def max_ticks_default() -> int:
     return _config_int("max_ticks", DEFAULT_MAX_TICKS, 0)
 
@@ -480,8 +488,9 @@ class LoopManager:
         return state
 
     @classmethod
-    def manage_progress(cls, session_id: str, route: dict[str, str], action: str) -> tuple[Optional[LoopState], bool]:
-        """Start, inspect or stop a progress loop. Only a manual command may replace an existing loop.
+    def manage_progress(cls, session_id: str, route: dict[str, str], action: str, *,
+                        interval_minutes: int | None = None) -> tuple[Optional[LoopState], bool]:
+        """Manage progress checks without replacing a user's loop or resetting an existing timer.
 
         Read strictly here. An unavailable store or unreadable record must not look like a free slot.
         Use the original bytes as the write condition, including absence on first dispatch.
@@ -494,12 +503,17 @@ class LoopManager:
         state = LoopState.from_json(raw) if raw is not None else None
         if action == "status":
             return state, False
-        if action not in {"start", "stop"}:
+        if interval_minutes is not None and (type(interval_minutes) is not int or not 0 < interval_minutes < 2**31):
+            raise ValueError("interval_minutes must be a positive 32-bit integer.")
+        if action not in {"start", "update", "stop"}:
             raise ValueError("Unknown loop action")
         if state is None or state.status in {"done", "cleared"}:
             if action == "stop":
                 return state, False
-            state = cls._new_state("检查下现在的进度如何", interval_seconds=600, route=route, later=True)
+            if action == "update":
+                raise ValueError("No active progress check to update.")
+            state = cls._new_state("检查下现在的进度如何", interval_seconds=_progress_seconds(interval_minutes),
+                                   route=route, later=True)
             state.agent_managed = True
         else:
             if not state.agent_managed:
@@ -508,7 +522,17 @@ class LoopManager:
                 return state, False  # preserve the due time, an in-flight claim or a user pause
             if state.status != "active":
                 raise PermissionError("This /loop is paused. Leave it under user control.")
-            state.status, state.awaiting_response, state.queued_turn = "cleared", False, ""
+            if action == "update":
+                if interval_minutes is None:
+                    raise ValueError("update requires interval_minutes.")
+                interval = float(_progress_seconds(interval_minutes))
+                if interval == state.interval_seconds:
+                    return state, False
+                # Keep elapsed time and any claimed turn. Its completion re-arms from turn end.
+                state.next_due_at += interval - state.current_delay
+                state.interval_seconds = state.current_delay = interval
+            else:
+                state.status, state.awaiting_response, state.queued_turn = "cleared", False, ""
         if not db.state_meta.replace(key, raw, state.to_json()):
             raise RuntimeError("Loop changed during the operation")
         return state, True

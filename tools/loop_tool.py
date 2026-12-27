@@ -7,7 +7,7 @@ import logging
 from tools.registry import registry
 
 logger = logging.getLogger(__name__)
-_ACTIONS = ("start", "status", "stop")
+_ACTIONS = ("start", "update", "status", "stop")
 
 
 def _target() -> tuple[str, dict[str, str]]:
@@ -33,12 +33,15 @@ def _manage(args, **kwargs):
     from hermes_cli.loops import LoopManager
 
     action = args.get("action")
-    if action not in _ACTIONS or set(args) != {"action"}:
-        return json.dumps({"success": False, "error": "Only action (start, status or stop) is accepted."})
+    if action not in _ACTIONS or set(args) - {"action", "interval_minutes"}:
+        return json.dumps({"success": False, "error": "Expected start, update, status or stop."})
+    minutes = args.get("interval_minutes")
+    if "interval_minutes" in args and (action not in {"start", "update"} or minutes is None):
+        return json.dumps({"success": False, "error": "Use positive whole minutes with start or update."})
     try:
         sid, route = _target()
-        state, changed = LoopManager.manage_progress(sid, route, action)
-    except PermissionError as exc:
+        state, changed = LoopManager.manage_progress(sid, route, action, interval_minutes=minutes)
+    except (PermissionError, ValueError) as exc:
         return json.dumps({"success": False, "changed": False, "error": str(exc)})
     except Exception:
         logger.warning("Could not manage the current session's progress loop", exc_info=True)
@@ -49,6 +52,8 @@ def _manage(args, **kwargs):
     if state and status in {"active", "paused"}:
         result.update(agent_managed=state.agent_managed, interval_seconds=state.interval_seconds,
                       next_due_at=state.next_due_at if status == "active" else None)
+        if state.agent_managed:
+            result["interval_minutes"] = state.interval_seconds / 60
     return json.dumps(result)
 
 
@@ -59,13 +64,22 @@ registry.register(
         "name": "loop_manage",
         "description": (
             "Manage progress checks in this conversation after dispatching background work. "
-            "start schedules the first check in 10 minutes and repeats every 10 minutes. "
-            "Repeated starts preserve the timer and user pauses. status inspects it. "
+            "start waits one interval before checking and after each check (default 15 minutes, "
+            "configurable). Omit interval_minutes unless the user specifies a cadence. "
+            "Repeated starts preserve the timer. Use update with interval_minutes to change an "
+            "active agent timer, keeping elapsed time and tick count. status inspects it. "
             "stop ends the agent's checks when no work remains. Manual loops are protected."
         ),
         "parameters": {
             "type": "object",
-            "properties": {"action": {"type": "string", "enum": list(_ACTIONS)}},
+            "properties": {
+                "action": {"type": "string", "enum": list(_ACTIONS)},
+                "interval_minutes": {
+                    "type": "integer", "minimum": 1, "maximum": 2**31 - 1,
+                    "description": "Minutes between checks. Optional on start, required on update. "
+                                   "Omit for status and stop.",
+                },
+            },
             "required": ["action"],
             "additionalProperties": False,
         },

@@ -105,13 +105,23 @@ A loop set from the classic CLI is fired by that CLI while it stays open. If the
 
 In a local Desktop or TUI conversation with scheduling enabled, the controller can use
 `loop_manage` to check on background work. Ask it to start the checks after dispatch and stop
-them once the last task finishes. The tool takes one argument, `action`.
+them once the last task finishes. Ask “Check every 5 minutes” when starting work or
+“Change the checks to every 20 minutes” while the controller is waiting.
 
 | Action | Effect in the current conversation |
 |---|---|
-| `start` | Schedule `/loop 10m 检查下现在的进度如何 --later` (“Check the current progress”). The first check waits ten minutes. Starting again preserves the next due time and any user pause. |
+| `start` | Wait one interval before the first check and after each check finishes. The default is 15 minutes. An optional `interval_minutes` applies to this loop. Repeated starts keep the existing schedule. |
+| `update` | Change an active agent loop with `interval_minutes`. Retain elapsed time, tick count and any in-flight turn. If the new interval has already elapsed, the next check is due when the session is idle. |
 | `status` | Report whether a loop is active, paused, finished or absent, and whether the agent owns it. |
 | `stop` | End an active agent-created loop, including from a task completion callback. |
+
+Use positive whole minutes. To change the default for new agent checks in this profile, set
+`loops.progress_interval_minutes` in `config.yaml`. For example, this sets 20 minutes.
+
+```yaml
+loops:
+  progress_interval_minutes: 20
+```
 
 Each conversation has one loop slot. Manual loops stay under your control. You can use
 `/loop status`, `/loop pause`, `/loop resume` and `/loop stop` as usual. The normal interval

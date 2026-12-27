@@ -70,10 +70,10 @@ def test_delayed_progress_and_idempotent_dispatch(chat):
     before = time.time()
     assert call("start")["changed"] is True
     state = loops.load_loop(chat)
-    assert state.agent_managed and state.interval_seconds == 600
+    assert state.agent_managed and state.interval_seconds == 900
     assert state.prompt == "检查下现在的进度如何"
     assert state.route == {"platform": "local", "chat_id": "here", "chat_type": "dm", "profile": "beta"}
-    assert before + 600 <= state.next_due_at <= time.time() + 600
+    assert before + 900 <= state.next_due_at <= time.time() + 900
     assert state.max_ticks == loops.max_ticks_default()
     assert not loops.LoopManager(chat).is_due()
     assert call("start")["changed"] is False
@@ -83,6 +83,60 @@ def test_delayed_progress_and_idempotent_dispatch(chat):
     assert call("stop")["changed"] is False
     assert not loops.LoopManager(chat).has_loop()
     assert call("start")["changed"] is True
+
+
+def test_progress_config_and_explicit_interval(chat):
+    from pathlib import Path
+
+    (Path.home() / ".hermes" / "config.yaml").write_text("loops:\n  progress_interval_minutes: 21\n")
+    assert call("start")["interval_seconds"] == 1260
+    assert call("stop")["changed"]
+    assert call("start", interval_minutes=5)["interval_seconds"] == 300
+    before = loops.load_loop(chat)
+    assert not call("start")["changed"]
+    assert not call("update", interval_minutes=5)["changed"]
+    assert loops.load_loop(chat) == before
+    assert call("update", interval_minutes=12)["changed"]
+    after = loops.load_loop(chat)
+    assert after.current_delay == after.interval_seconds == 720
+    assert after.next_due_at == pytest.approx(before.next_due_at + 420, abs=0.001, rel=0)
+    assert after.route == before.route and after.created_at == before.created_at
+    assert call("status")["interval_minutes"] == 12
+
+
+def test_update_during_progress_wake_retains_claim(chat):
+    # Hermes normalizes integer strings when dispatching schema-typed arguments.
+    assert call("start", interval_minutes="2")["interval_seconds"] == 120
+    state = loops.load_loop(chat)
+    state.next_due_at = 1
+    loops.save_loop(chat, state)
+    assert loops.LoopManager(chat).fire_tick()
+    claim = loops.load_loop(chat).queued_turn
+    assert call("update", interval_minutes=8)["changed"]
+    driver = loops.LoopManager(chat)
+    assert driver.owns_tick(claim)
+    before = time.time()
+    driver.complete_tick("still working")
+    state = loops.load_loop(chat)
+    assert state.ticks_fired == 1 and not state.awaiting_response
+    assert before + 480 <= state.next_due_at <= time.time() + 480
+
+
+def test_invalid_changes_do_not_start_or_replace_a_loop(chat):
+    for value in (0, -1, 1.5, None, True, "2m", 10**400):
+        assert "error" in call("start", interval_minutes=value)
+    assert "error" in call("update", interval_minutes=10)
+    assert loops.load_loop(chat) is None
+    manual = loops.LoopManager(chat).set("manual", interval_seconds=42)
+    assert "error" in call("update", interval_minutes=12)
+    assert loops.load_loop(chat) == manual
+    loops.LoopManager(chat).clear()
+    assert call("start")["changed"]
+    assert "error" in call("update")
+    assert "error" in call("stop", interval_minutes=12)
+    paused = loops.LoopManager(chat).pause()
+    assert "error" in call("update", interval_minutes=12)
+    assert loops.load_loop(chat) == paused
 
 
 def test_user_loop_and_pause_take_priority(chat):
