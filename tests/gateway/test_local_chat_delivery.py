@@ -219,6 +219,7 @@ async def test_cron_result_for_a_local_origin_is_a_note_not_a_turn(tmp_path, mon
     [note] = [m for m in transcript_rows(authority.persistence, _target(runner, authority, ref))
               if 'CRON_RESULT_j1' in str(m.get('content'))]
     assert note['role'] == 'user' and note['display_metadata']['completion_admission'] == row.admission_id
+    assert note['display_metadata']['presentation'] == 'notice'
     assert 'summarize for the chat' not in note['content'], 'no model framing on a note'
 
 

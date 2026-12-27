@@ -26,6 +26,27 @@ const feedToRepository = (repository: ExportedRepository) => {
 type ExportedRepository = ReturnType<typeof useRuntimeMessageRepository>
 
 describe('useRuntimeMessageRepository', () => {
+  it('folds only adjacent runs of the same job without losing earlier deliveries or the latest id', () => {
+    const run = (id: string, job = 'job') => ({
+      ...text(id, 'system', 'Review'),
+      cronJobId: job,
+      asyncResultKind: 'log' as const,
+      asyncResult: 'Result ' + id
+    })
+    const rows = [run('a'), run('b'), run('c', 'other'), text('d', 'user', 'check'), run('e')]
+    const { result, rerender } = renderHook(() => useRuntimeMessageRepository([...rows]))
+    expect(result.current.messages.map(item => item.message.id)).toEqual(['b', 'c', 'd', 'e'])
+    const group = result.current.messages[0].message
+    expect(group.metadata.custom?.cronRuns).toMatchObject([
+      { id: 'b', report: 'Result b' },
+      { id: 'a', report: 'Result a' }
+    ])
+    rerender()
+    expect(result.current.messages[0].message).toBe(group)
+    expect(rows).toHaveLength(5)
+    expect(() => feedToRepository(result.current)).not.toThrow()
+  })
+
   it('emits each id once when the transcript repeats one', () => {
     const { result } = renderHook(() =>
       useRuntimeMessageRepository([

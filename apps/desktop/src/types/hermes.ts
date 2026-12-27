@@ -788,6 +788,7 @@ export interface SessionInfo {
 }
 
 export type TimelineDisplayMetadata =
+  | { presentation?: 'user' | 'notice'; completion_note?: string[]; submission_id?: string }
   | { model: string; provider?: string }
   | {
       delegation_id: string

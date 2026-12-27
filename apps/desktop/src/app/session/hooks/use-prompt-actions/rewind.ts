@@ -978,7 +978,9 @@ const sourceAttachmentRefs = ({ attachmentRefs }: ChatMessage): { attachmentRefs
 
 /** Resolve the user turn to rewind to; throws with a user-facing reason. */
 export function planRestore(messages: ChatMessage[], messageId: string, target?: RestoreTarget): RestorePlan {
-  const idIndex = messages.findIndex(m => m.id === messageId && m.role === 'user')
+  // Only a missing id can fall back to an ordinal. An existing notice must
+  // fail the role check below, not resolve to a neighbouring human prompt.
+  const idIndex = messages.findIndex(m => m.id === messageId)
 
   const fallbackIndex =
     target?.userOrdinal === null || target?.userOrdinal === undefined

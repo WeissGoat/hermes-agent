@@ -6,6 +6,7 @@ import { AssistantRuntimeProvider, type ThreadMessage, useExternalStoreRuntime }
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import type { CronRun } from '@/lib/chat-messages/cron-history'
 import { $displayTimestamps } from '@/store/display-timestamps'
 import { $cronRunReadOnlyVerdicts, readOnlyRuntimeIdFor, recordCronRunVerdict } from '@/store/read-only-transcript'
 import { $activeSessionId, $selectedStoredSessionId } from '@/store/session'
@@ -20,13 +21,13 @@ $displayTimestamps.set(true)
 const timestamp = new Date('2026-05-01T00:00:00.000Z')
 stubThreadEnvironment()
 
-function Harness({ text, asyncResult }: { text: string; asyncResult?: string }) {
+function Harness({ text, asyncResult, runs }: { text: string; asyncResult?: string; runs?: CronRun[] }) {
   const message = {
     id: 'system-1',
     role: 'system',
     content: [{ type: 'text', text }],
     createdAt: timestamp,
-    metadata: { custom: { timelineTimestamp: timestamp.getTime() / 1000, asyncResult } }
+    metadata: { custom: { timelineTimestamp: timestamp.getTime() / 1000, asyncResult, cronRuns: runs } }
   } as unknown as ThreadMessage
 
   const runtime = useExternalStoreRuntime<ThreadMessage>({
@@ -149,6 +150,21 @@ describe('background report inline code', () => {
 })
 
 describe('background report disclosure', () => {
+  it('opens the latest scheduled report and lets the reader choose earlier runs', () => {
+    const runs = [
+      { id: 'latest', report: 'Latest result', timestamp: 120 },
+      { id: 'first', report: 'Earlier result', timestamp: 60 }
+    ]
+    const { container, getByRole } = render(<Harness asyncResult="Latest result" runs={runs} text="Review" />)
+    expect(container.textContent).toContain('×2')
+    expect(container.textContent).not.toContain('Latest result')
+    fireEvent.click(getByRole('button', { name: /Review/ }))
+    expect(container.textContent).toContain('Latest result')
+    fireEvent.change(getByRole('combobox'), { target: { value: 'first' } })
+    expect(container.textContent).toContain('Earlier result')
+    expect(container.textContent).not.toContain('Latest result')
+  })
+
   it('keeps result bodies out of the transcript until opened and removes them when collapsed', () => {
     const report = '{"blockers":[{"title":"Local-model readiness uses the wrong endpoint"}]}'
     const { container, getByRole } = render(<Harness asyncResult={report} text="2 background agents finished" />)

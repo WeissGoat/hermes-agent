@@ -13,6 +13,7 @@ import {
   textPart,
   withStringText
 } from '@/lib/chat-messages'
+import type { DisplayMessage } from '@/lib/chat-messages/cron-history'
 import { foldPersonalityName } from '@/lib/personalities'
 import { rememberSentImageSource } from '@/lib/sent-image-sources'
 import type { ComposerAttachment } from '@/store/composer'
@@ -544,7 +545,7 @@ function userRuntimeMessage(
 
 /** The system row's runtime shape: its text plus the notice flags that ride custom. */
 function systemRuntimeMessage(
-  message: ChatMessage,
+  message: DisplayMessage,
   parts: ChatMessagePart[],
   createdAt: Date,
   timelineMeta: { timelineTimestamp?: number }
@@ -559,6 +560,7 @@ function systemRuntimeMessage(
         ...timelineMeta,
         ...(message.asyncResult ? { asyncResult: message.asyncResult } : {}),
         ...(message.asyncResultKind ? { asyncResultKind: message.asyncResultKind } : {}),
+        ...(message.cronRuns ? { cronRuns: message.cronRuns } : {}),
         ...pluginCardMeta(message),
         ...contentRefusedMeta(message),
         ...failedTurnRetryMeta(message)

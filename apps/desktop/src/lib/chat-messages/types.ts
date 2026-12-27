@@ -76,7 +76,8 @@ export type ChatMessage = {
   parts: ChatMessagePart[]
   /** Result body only; the system text remains the compact completion label. */
   asyncResult?: string
-  asyncResultKind?: 'delegation' | 'process'
+  asyncResultKind?: 'delegation' | 'log' | 'process'
+  cronJobId?: string
   /** A plugin's card (`ctx.post_card`): the directive its Desktop half renders. */
   pluginCard?: PluginCard
   timestamp?: number

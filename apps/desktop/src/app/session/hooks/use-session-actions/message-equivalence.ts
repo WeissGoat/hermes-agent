@@ -33,6 +33,7 @@ const COMPARED_FIELDS = [
   'recovered',
   'asyncResult',
   'asyncResultKind',
+  'cronJobId',
   'pluginCard',
   'id',
   'role',

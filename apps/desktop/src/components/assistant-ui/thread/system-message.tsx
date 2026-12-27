@@ -18,6 +18,7 @@ import { LogView } from '@/components/ui/log-view'
 import { ToolIcon } from '@/components/ui/tool-icon'
 import { useI18n } from '@/i18n'
 import type { FailedTurnRetry } from '@/lib/chat-messages'
+import type { CronRun } from '@/lib/chat-messages/cron-history'
 import { LinkifiedText } from '@/lib/external-link'
 import { triggerHaptic } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
@@ -35,9 +36,39 @@ interface BackgroundResultProps {
   text: string
   report: string
   process?: boolean
+  literal?: boolean
+  runs?: CronRun[]
 }
 
-export const BackgroundResult: FC<BackgroundResultProps> = ({ text, report, process }) => {
+const CronHistory: FC<{ runs: CronRun[] }> = ({ runs }) => {
+  const { t } = useI18n()
+  const [id, setId] = useState<string>()
+  const run = runs.find(item => item.id === id) ?? runs[0]
+
+  return (
+    <div className="mt-2 min-w-0">
+      <label className="flex items-center gap-2 text-xs text-muted-foreground">
+        {t.cron.runHistory}
+        <select
+          className="min-w-0 rounded border bg-background px-2 py-1"
+          onChange={e => setId(e.target.value)}
+          value={run.id}
+        >
+          {runs.map((item, index) => (
+            <option key={item.id} value={item.id}>
+              #{runs.length - index} {item.timestamp ? new Date(item.timestamp * 1000).toLocaleString() : ''}
+            </option>
+          ))}
+        </select>
+      </label>
+      <LogView className="mt-2" data-slot="aui_background-report">
+        {run.report}
+      </LogView>
+    </div>
+  )
+}
+
+export const BackgroundResult: FC<BackgroundResultProps> = ({ text, report, process, literal, runs }) => {
   const [open, setOpen] = useState(false)
 
   return (
@@ -62,15 +93,20 @@ export const BackgroundResult: FC<BackgroundResultProps> = ({ text, report, proc
             </span>
           )}
           <span className={cn(SCAFFOLD_LABEL_CLASS, 'min-w-0 truncate')}>{text}</span>
+          {runs && <span className={SCAFFOLD_LABEL_CLASS}>×{runs.length}</span>}
         </ScaffoldRow>
       </div>
       {open &&
-        (process ? (
+        (runs ? (
+          <CronHistory runs={runs} />
+        ) : process || literal ? (
           // A cron/background report is only on screen because the reader opened
           // it, so it renders at its natural height. A capped inner scroller here
           // trapped long job output in a box the reader could not expand
           // (HADESK-575); collapsing the row is the way back.
-          <LogView className="mt-2" data-slot="aui_background-report">{report}</LogView>
+          <LogView className="mt-2" data-slot="aui_background-report">
+            {report}
+          </LogView>
         ) : (
           <div className="mt-2 min-w-0 max-w-full wrap-anywhere" data-slot="aui_background-report">
             <MarkdownTextContent isRunning={false} text={report} />
@@ -208,7 +244,9 @@ const SystemMessageBody: FC = () => {
   const { t } = useI18n()
   const text = useAuiState(s => messageContentText(s.message.content))
   const asyncResult = useAuiState(s => s.message.metadata.custom?.asyncResult)
-  const processResult = useAuiState(s => s.message.metadata.custom?.asyncResultKind === 'process')
+  const resultKind = useAuiState(s => s.message.metadata.custom?.asyncResultKind)
+  const processResult = resultKind === 'process'
+  const runs = useAuiState(s => s.message.metadata.custom?.cronRuns) as CronRun[] | undefined
   const pluginCard = useClaimedPluginCard()
 
   const contentRefused = useAuiState(
@@ -239,8 +277,10 @@ const SystemMessageBody: FC = () => {
         data-slot="aui_system-message-root"
       >
         <BackgroundResult
+          literal={resultKind === 'log'}
           process={processResult}
           report={typeof asyncResult === 'string' ? asyncResult : ''}
+          runs={runs}
           text={text}
         />
       </MessagePrimitive.Root>

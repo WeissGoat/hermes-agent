@@ -15,6 +15,7 @@ import { isTodoToolName } from '@/lib/todos'
 import { parseReplyTo } from '@/store/reply-target'
 import type { MessageReaction, SessionMessage } from '@/types/hermes'
 
+import { type DeliveryNotice, deliveryNotice } from './delivery-notice'
 import { startsHiddenTurn } from './hidden-turn'
 import {
   assistantTextPart,
@@ -242,7 +243,7 @@ function displayContentForMessage(role: SessionMessage['role'], content: unknown
 
 // Older compactions could drop both display fields. Recover only a known delivery
 // shape. A typed /steer or an explicit human submission wins over a quoted notice.
-function withDeliveryKind(message: SessionMessage): SessionMessage {
+function withDeliveryKind(message: SessionMessage): SessionMessage & { notice?: DeliveryNotice } {
   if (message.role !== 'user' || (message.display_kind && message.display_kind !== 'internal_notification')) {
     return message
   }
@@ -250,11 +251,8 @@ function withDeliveryKind(message: SessionMessage): SessionMessage {
   const content = message.content || message.display_content || message.text
   const text = typeof content === 'string' ? content.trim() : ''
 
-  if (
-    !text.startsWith('[') ||
-    storedSubmissionIds(message.display_metadata).length ||
-    parseDisplayMetadata(message.display_metadata)?.presentation === 'user'
-  ) {
+  const metadata = parseDisplayMetadata(message.display_metadata)
+  if (metadata?.presentation === 'user' || storedSubmissionIds(message.display_metadata).length) {
     return message
   }
 
@@ -270,7 +268,10 @@ function withDeliveryKind(message: SessionMessage): SessionMessage {
     return { ...message, display_kind: 'async_delegation_complete' }
   }
 
-  return message
+  const visible = message.display_content === undefined ? text : textFromUnknown(message.display_content).trim()
+  const notice = deliveryNotice(message, metadata, visible)
+
+  return notice ? { ...message, display_kind: 'delivery_notice', notice } : message
 }
 
 /**
@@ -278,6 +279,7 @@ function withDeliveryKind(message: SessionMessage): SessionMessage {
  * view "sent" them, so they render as system rows.
  */
 const NOTICE_DISPLAY_KINDS = [
+  'delivery_notice',
   'model_switch',
   'async_delegation_complete',
   'process_complete',
@@ -854,7 +856,7 @@ export function toChatMessages(source: SessionMessage[]): ChatMessage[] {
     const rawDisplayContent =
       message.display_kind === 'hidden'
         ? null
-        : timelineDisplayContent(message, displayContentForMessage(message.role, content))
+        : message.notice?.title ?? timelineDisplayContent(message, displayContentForMessage(message.role, content))
 
     const displayRole = isMachineNotice(message.display_kind) ? 'system' : message.role
 
@@ -1005,6 +1007,8 @@ export function toChatMessages(source: SessionMessage[]): ChatMessage[] {
         : {}),
       ...(message.display_kind === 'process_complete' ? { asyncResultKind: 'process' as const } : {}),
       ...(message.display_kind === 'async_delegation_complete' ? { asyncResultKind: 'delegation' as const } : {}),
+      ...(message.notice ? { asyncResultKind: 'log' as const, asyncResult: message.notice.body } : {}),
+      ...(message.notice?.jobId ? { cronJobId: message.notice.jobId } : {}),
       ...(message.display_kind === 'failed_turn' && hiddenTurn ? { afterHiddenPrompt: true as const } : {}),
       ...pluginCardField(message),
       timestamp: earliestTimestamp(message.timestamp, ...parts.map(part => part.timestamp)),
