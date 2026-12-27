@@ -6,6 +6,7 @@ A producer ACK means committed input, not successful inference or outbound deliv
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
+import hashlib
 import json
 import logging
 import re
@@ -113,6 +114,8 @@ async def admit_process_notice(runner, authority, adapter, event, evt):
         # The tick's raw output rides its stored admission: a later tick folds from the ledger.
         event.metadata['heartbeat_tick'] = {'output': str(evt.get('output') or ''),
                                             'omitted': int(evt.get('omitted') or 0)}
+        if evt.get('_progress_sample'):
+            event.metadata['heartbeat_tick']['sample'] = evt['_progress_sample']
         if evt.get('_replaces'):
             return await authority.admit_automation(adapter, event, identity, replaces=evt['_replaces'])
     if evt.get('type') != 'completion':
@@ -215,8 +218,10 @@ async def prepare_heartbeat(runner, event):
     if entry is None:
         return event
     owner, process = _route_owner(authority, entry), str(event.get('session_id') or '')
+    if entry.origin is not None and entry.origin.platform == Platform.LOCAL:
+        event = dict(event, _progress_sample=_progress_sample(event))
     if await asyncio.to_thread(_process_completed, runner, authority, owner, event):
-        logger.debug("Dropped heartbeat %s of process %s: its completion is already admitted",
+        logger.debug("Dropped stale or unchanged heartbeat %s of process %s",
                      event.get('event_id'), process)
         return None
     store = authority_persistence(authority)
@@ -232,12 +237,22 @@ async def prepare_heartbeat(runner, event):
     return {**event, **join_heartbeat_outputs(earlier, event), '_replaces': waiting.admission_id}
 
 
+def _progress_sample(event):
+    """Compare complete output deltas only, before queued heartbeat folding."""
+    value = str(event.get('output') or '').strip()
+    if not value or event.get('omitted') or not event.get('started_at'):
+        return None
+    return hashlib.sha256(json.dumps([event['started_at'], value]).encode()).hexdigest()
+
+
 def _tick_metadata(metadata):
     """A liveness tick's stored output (``heartbeat_tick``): what a later tick folds in."""
     tick = metadata.get('heartbeat_tick')
     if tick is None:
         return {}
-    if (not isinstance(tick, dict) or set(tick) != {'output', 'omitted'} or not isinstance(tick['output'], str)
+    if (not isinstance(tick, dict) or set(tick) - {'sample'} != {'output', 'omitted'}
+            or ('sample' in tick and not re.fullmatch(r'[0-9a-f]{64}', str(tick['sample'])))
+            or not isinstance(tick['output'], str)
             or type(tick['omitted']) is not int or tick['omitted'] < 0):
         raise AuthorityRefusal('invalid_params')
     return {'tick': dict(tick)}
@@ -293,7 +308,18 @@ def _process_completed(runner, authority, owner, event):
     if store.admissions.match(session_id=owner, request_id=identity):
         return True
     rows = store.admissions.list(session_id=owner, pending_only=False)
-    return any(admits_identity(row.payload, identity) for row in rows)
+    if any(admits_identity(row.payload, identity) for row in rows):
+        return True
+    # Only the latest progress of this producer counts. An intervening change,
+    # failed turn, truncated output or different spawn epoch must wake again.
+    if sample := event.get('_progress_sample'):
+        for row in reversed(rows):
+            if row.principal_id != 'automation:' + event['session_key']:
+                continue
+            if any(len(i) == 3 and i[:2] == ['heartbeat', event['session_id']] for i in _identities([row.request_id])):
+                prior = (_descriptor(row.payload) or {}).get('tick') or {}
+                return (row.status == 'queued' or row.outcome == 'completed') and prior.get('sample') == sample
+    return False
 
 
 def _identities(raws):

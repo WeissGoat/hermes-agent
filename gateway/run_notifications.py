@@ -952,6 +952,8 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
             raw_sid = str(evt.get("origin_session_id") or "").strip() or str(source.chat_id or "")
             return await self._self_post_api_server(adapter, synth_text, raw_sid, evt)
         try:
+            if platform_name == Platform.LOCAL.value:
+                synth_text = await self._local_completion_text(adapter, source, evt, synth_text)
             synth_text = _mark_internal_notification(synth_text)
             metadata = _watch_notification_metadata(evt, source)
             # The queued event's ``message_id`` is the message that STARTED the process, and the
@@ -1013,6 +1015,17 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
         except Exception as e:
             logger.error("Watch notification injection error: %s", e)
             return False
+
+    async def _local_completion_text(self, adapter, source, evt, text):
+        from agent.completion_notices.local import local_notice
+        from gateway.run import _redact_gateway_user_facing_secrets
+        from gateway.session_authorities import active_authority
+        policy = getattr(adapter, "policies", {}).get(source.chat_id)
+        authority = active_authority(self)
+        if getattr(policy, "source", None) not in {"gui", "tui"} or authority is None:
+            return text
+        return await asyncio.to_thread(local_notice, authority.persistence.scope.profile_dir, evt,
+                                       _redact_gateway_user_facing_secrets(text))
 
     @staticmethod
     def _completion_delivery_identity(evt: dict) -> Optional[tuple[str, str, object]]:
@@ -1414,6 +1427,9 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
                 if not entries_to_deliver:
                     delivered = True
                     return
+            from agent.completion_notices.local import distinct_producers
+            entries_to_deliver = distinct_producers(
+                entries_to_deliver, lambda item: self._completion_delivery_identity(item[1]))
             synth_text = (entries_to_deliver[0][0] if len(entries_to_deliver) == 1
                           else self._format_coalesced_process_completions(entries_to_deliver))
             from agent.completion_notices.rendering import process_completion_display_text
@@ -1536,8 +1552,10 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
             return await self._deliver_async_delegation_group_scoped(group)
 
     async def _deliver_async_delegation_group_scoped(self, group: list[dict]) -> Optional[bool]:
+        from agent.completion_notices.local import distinct_producers
         from gateway.run import _format_gateway_process_notification
         from terminal_backends.process_registry import process_registry as _pr
+        group = distinct_producers(group, self._completion_delivery_identity)
         route = await batch_admission_route(self, group[0], len(group))
         # API delivery does not start a model turn, so there is nothing to coalesce.
         # Keep each unit's stable identity with its row across partial delivery/retry.
