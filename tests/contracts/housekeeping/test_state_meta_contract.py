@@ -148,6 +148,15 @@ def test_meta_can_capture_the_admission_boundary_on_a_conditional_write(backend,
     assert first.seq <= int(meta.get("goal:s")) < second.seq
 
 
+def test_replace_over_absence_cannot_overwrite_a_new_owner(backend, scope_a):
+    meta = backend.open(scope_a).state_meta
+    assert meta.replace("claim:first", None, "user") is True
+    assert meta.replace("claim:first", None, "agent") is False
+    assert meta.get("claim:first") == "user"
+    meta.set("claim:first", "")
+    assert meta.replace("claim:first", None, "agent") is False
+
+
 def test_replace_writes_only_over_the_expected_value(backend, scope_a):
     store_a = backend.open(scope_a)
     # CONTRACT: replace on a never-set key writes nothing.

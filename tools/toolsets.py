@@ -136,6 +136,7 @@ TOOLSETS = {
         "trigger scheduled tasks",
         ["cronjob_manage"],
     ),
+    "session_loop": _ts("In-session progress wakeups for interactive local agents", ["loop_manage"]),
     "file": _ts(
         "File manipulation tools: read, write, patch (with fuzzy matching), and "
         "search (content + files)",

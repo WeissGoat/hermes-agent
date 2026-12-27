@@ -448,6 +448,13 @@ class LoopManager:
     ) -> LoopState:
         """Start a new loop (replaces any existing one for the session). ``forever`` drops the
         ``loops.max_ticks`` cap; ``later`` holds the first run one interval (or self-paced delay)."""
+        self._state = self._new_state(prompt, interval_seconds=interval_seconds, times=times, until=until,
+                                      route=route, forever=forever, later=later)
+        return self._save()
+
+    @staticmethod
+    def _new_state(prompt: str, *, interval_seconds: Optional[int], route: Optional[dict[str, str]],
+                   times: int = 0, until: str = "", forever: bool = False, later: bool = False) -> LoopState:
         prompt = (prompt or "").strip()
         if not prompt:
             raise ValueError("loop prompt is empty")
@@ -470,8 +477,41 @@ class LoopManager:
         )
         if later:
             state.next_due_at = now + state.current_delay
-        self._state = state
-        return self._save()
+        return state
+
+    @classmethod
+    def manage_progress(cls, session_id: str, route: dict[str, str], action: str) -> tuple[Optional[LoopState], bool]:
+        """Start, inspect or stop a progress loop. Only a manual command may replace an existing loop.
+
+        Read strictly here. An unavailable store or unreadable record must not look like a free slot.
+        Use the original bytes as the write condition, including absence on first dispatch.
+        """
+        db = _get_session_db()
+        if not session_id or db is None:
+            raise RuntimeError("Session store unavailable")
+        key = _meta_key(session_id)
+        raw = db.state_meta.get(key)
+        state = LoopState.from_json(raw) if raw is not None else None
+        if action == "status":
+            return state, False
+        if action not in {"start", "stop"}:
+            raise ValueError("Unknown loop action")
+        if state is None or state.status in {"done", "cleared"}:
+            if action == "stop":
+                return state, False
+            state = cls._new_state("检查下现在的进度如何", interval_seconds=600, route=route, later=True)
+            state.agent_managed = True
+        else:
+            if not state.agent_managed:
+                raise PermissionError("This session has a user-managed /loop. Leave it unchanged.")
+            if action == "start":
+                return state, False  # preserve the due time, an in-flight claim or a user pause
+            if state.status != "active":
+                raise PermissionError("This /loop is paused. Leave it under user control.")
+            state.status, state.awaiting_response, state.queued_turn = "cleared", False, ""
+        if not db.state_meta.replace(key, raw, state.to_json()):
+            raise RuntimeError("Loop changed during the operation")
+        return state, True
 
     def pause(self, reason: str = "user-paused") -> Optional[LoopState]:
         s = self._state

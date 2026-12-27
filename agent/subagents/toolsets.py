@@ -18,6 +18,7 @@ DELEGATE_BLOCKED_TOOLS = frozenset(
         "memory",  # no writes to shared MEMORY.md
         "send_message",  # no cross-platform side effects
         "cronjob_manage",  # no scheduling more work in the parent's name
+        "loop_manage",  # the controller owns its progress wakeups
         "desktop_project",  # the commanding session decides its own working directory
     ]
 )

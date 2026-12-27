@@ -101,6 +101,24 @@ In the desktop app and dashboard chat, the backend keeps firing an active loop a
 
 A loop set from the classic CLI is fired by that CLI while it stays open. If the CLI goes away without ending the session (a reboot, a killed terminal) and the conversation stays open elsewhere, such as in the desktop app, the gateway picks the loop up and keeps firing it there. Quitting the CLI normally ends the session, and its loop stays stopped.
 
+## Agent progress checks in Desktop and TUI
+
+In a local Desktop or TUI conversation with scheduling enabled, the controller can use
+`loop_manage` to check on background work. Ask it to start the checks after dispatch and stop
+them once the last task finishes. The tool takes one argument, `action`.
+
+| Action | Effect in the current conversation |
+|---|---|
+| `start` | Schedule `/loop 10m 检查下现在的进度如何 --later` (“Check the current progress”). The first check waits ten minutes. Starting again preserves the next due time and any user pause. |
+| `status` | Report whether a loop is active, paused, finished or absent, and whether the agent owns it. |
+| `stop` | End an active agent-created loop, including from a task completion callback. |
+
+Each conversation has one loop slot. Manual loops stay under your control. You can use
+`/loop status`, `/loop pause`, `/loop resume` and `/loop stop` as usual. The normal interval
+floor, tick budget and busy-session rules apply. The tool accepts no destination, shell
+command or custom prompt. It requires an interactive controller with the default tool selection.
+To opt out, add `session_loop` to `agent.disabled_toolsets`.
+
 ## Mixing with `/goal`
 
 Both features inject synthetic turns at idle boundaries, so they follow one rule: **an active goal owns the session.** While a `/goal` is actively driving (judge saying "continue"), loop wakeups defer. The loop resumes using idle time as soon as the goal finishes, pauses, or parks itself on a wait barrier (`/goal wait`, or the judge's automatic WAIT verdict). A parked goal plus a `/loop` is a natural combo: the goal waits on the big async thing while the loop keeps a heartbeat on something else.

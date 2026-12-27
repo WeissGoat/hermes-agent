@@ -1292,12 +1292,19 @@ def _valid_client_env(value, kind: type = str):
 
 
 def policy_turn_toolsets(authority, policy, config, session_id):
-    """A local turn's toolsets: the policy's current set, plus ``onboarding`` for an onboarding chat
-    (``agent.onboarding_session.onboarding_chat_toolsets``)."""
+    """Add interactive progress controls and any onboarding tools to this local turn."""
     from agent.onboarding_session import onboarding_chat_toolsets
+    from agent.skill_utils import parse_config_string_list
     from gateway.session_persistence import authority_persistence
     store = authority_persistence(authority) if authority is not None else None
-    return onboarding_chat_toolsets(list(policy.current_toolsets(config)), store, session_id, persistence=store)
+    enabled = list(policy.current_toolsets(config))
+    # Existing Desktop receipts may freeze an older default tool list. Derive this grant
+    # from the turn's scheduling permission without rewriting receipts or widening explicit picks.
+    if (policy.source in {'gui', 'tui'} and not policy.safe_mode and 'cronjob' in enabled
+            and 'session_loop' not in enabled and 'toolsets' not in json.loads(policy.request_json)
+            and 'session_loop' not in parse_config_string_list((config.get('agent') or {}).get('disabled_toolsets'))):
+        enabled.append('session_loop')
+    return onboarding_chat_toolsets(enabled, store, session_id, persistence=store)
 
 
 def local_desktop_turn(runner, source, scope):
