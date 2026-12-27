@@ -20,6 +20,7 @@ from contextlib import closing
 from typing import Optional
 
 from cron.delivery_queue import queue_path
+from cron.scripts import watch
 from hermes_cli.sqlite_safe_read import connect_tracked
 from sqlite_support import read_only_db_uri
 
@@ -33,7 +34,7 @@ _LEDGER_OUTCOME = {
 }
 
 
-def _settle_job_record(job_id: str, execution_id: str, delivery_error: Optional[str]) -> bool:
+def _settle_job_record(job_id: str, execution_id: str, delivery_error: Optional[str], outcome: str) -> bool:
     """Stamp the outcome onto the job only while *execution_id* is still its current run:
     the ledger's latest attempt for the job AND the job's latest recorded completion."""
     from cron.executions import latest_execution
@@ -58,6 +59,7 @@ def _settle_job_record(job_id: str, execution_id: str, delivery_error: Optional[
             return True
         job["last_status"] = status
         job["last_delivery_error"] = delivery_error
+        watch.settle(job, execution_id, outcome)
         save_jobs(jobs)
         return True
 
@@ -328,7 +330,7 @@ def settle_queued_delivery(job_id: Optional[str], execution_id: Optional[str]) -
     from cron.executions import settle_delivery_outcome
 
     settle_delivery_outcome(str(execution_id), terminal[0])
-    _settle_job_record(str(job_id), str(execution_id), terminal[1])
+    _settle_job_record(str(job_id), str(execution_id), terminal[1], terminal[0])
     return True
 
 

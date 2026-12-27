@@ -93,6 +93,9 @@ def finish_completed_run(d, fire_owner: Optional[str], execution_id: str, *, rec
     # A successful run with nothing to deliver is a silent tick ([SILENT], no_change, an
     # empty/gated script); the desktop tray must not announce it as a result.
     mark_kwargs["silent"] = bool(d.success and not d.should_deliver)
+    if (job.get("_watch_observation") and d.success and d.should_deliver and d.delivery_attempted
+            and not d.delivery_error and not d.unresolved_origin and not job.get("_notification_all_targets_suppressed")):
+        mark_kwargs["watch_observation"] = job["_watch_observation"]
     if d.blocked_config:
         mark_kwargs["status"] = "blocked_config"
     # A run that removed its own record has nothing left to mark; the delivery above is its result.

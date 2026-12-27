@@ -283,26 +283,20 @@ def test_bidi_monitor_output_is_sanitized_before_agent(hermes_env, monkeypatch):
 
 def test_monitor_script_uses_configured_interpreter(hermes_env, monkeypatch):
     """A monitor script uses the same job-level interpreter as `script`."""
-    import stat
+    import venv
 
     from cron.jobs import create_job
     from cron.scheduler import run_job
 
-    wrapper = hermes_env / "venv" / "bin" / "python3"
-    wrapper.parent.mkdir(parents=True)
-    wrapper.write_text(
-        f"#!{sys.executable}\n"
-        "import os, sys\n"
-        "env = os.environ.copy()\n"
-        'env["CRON_MONITOR_WRAPPER_USED"] = "1"\n'
-        "os.execve(sys.executable, [sys.executable, *sys.argv[1:]], env)\n",
-        encoding="utf-8",
-    )
-    wrapper.chmod(wrapper.stat().st_mode | stat.S_IXUSR)
+    # A shebang wrapper named python3 cannot be executed by CreateProcess.
+    # Use a real, pip-free interpreter and check the prefix it reports.
+    prefix = hermes_env / "venv"
+    venv.EnvBuilder(with_pip=False).create(prefix)
+    wrapper = prefix / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
     _write_script(
         hermes_env,
         "mon.py",
-        'import os\nprint(os.environ.get("CRON_MONITOR_WRAPPER_USED", "0"))\n',
+        'import sys\nfrom pathlib import Path\nprint("monitor-prefix:" + Path(sys.prefix).resolve().as_posix())\n',
     )
     job = create_job(
         prompt="React to the change",
@@ -318,7 +312,7 @@ def test_monitor_script_uses_configured_interpreter(hermes_env, monkeypatch):
 
     assert success is True
     assert error is None
-    assert "1" in observed["prompts"][0]
+    assert "monitor-prefix:" + prefix.resolve().as_posix() in observed["prompts"][0]
 
 
 def test_unchanged_output_suppresses_agent_run(hermes_env, monkeypatch):

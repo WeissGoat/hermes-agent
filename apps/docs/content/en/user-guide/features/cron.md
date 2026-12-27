@@ -1557,6 +1557,27 @@ print(json.dumps({"wakeAgent": True, "context": {"new_issues": latest - prev}}))
 
 When `wakeAgent` is omitted, the default is `true` (wake the agent as usual).
 
+#### Watch a finite batch until its final report arrives
+
+For a recurring **agent** job with a pre-check `script`, have the script print a
+snapshot and end stdout with a single JSON line like the following. Build the
+signal from trusted local state. Keep timestamps and elapsed time out of the revision.
+
+```json
+{"hermesWatch":{"revision":"batch-7:3/5:healthy","complete":false}}
+```
+
+Use a nonempty revision that changes with progress, errors and recovery. After
+successful delivery, the same revision skips the model and delivery on the
+next check. When every expected output has been verified, set `complete` to
+`true`. Even if that happens on the first check, Hermes runs the agent for a
+final report and pauses the schedule only after delivery succeeds. A failed
+or silent report leaves it running. Manual runs do not end the watch.
+The job and reports remain available. Use a new batch revision when resuming.
+
+Desktop groups consecutive wrapped reports from the same job. Open the latest
+report and use Run history to read an earlier one. This leaves the stored rows intact.
+
 #### Recipes: cheap pre-run gates
 
 The `wakeAgent` gate gives you a $0 way to decide whether a scheduled job should spend any LLM tokens at all. Three patterns cover most use cases.
