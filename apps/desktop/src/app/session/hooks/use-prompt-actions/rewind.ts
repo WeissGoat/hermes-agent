@@ -32,6 +32,7 @@ import type { ConfirmRequest } from '@/store/confirm'
 import { isSessionNotFoundError } from '@/store/session-gone-latch'
 
 import { localResendPaths, resendableRefs } from './resend-refs'
+import { reconcileRewindProcesses } from './rewind-processes'
 import { captureSubmissionDestination } from './submission-destination'
 import { uploadServerOwnedImage } from './upload-server-image'
 import {
@@ -149,7 +150,7 @@ export function rebindSurvivorRowIds(messages: ChatMessage[], survivorRowIds: Su
   })
 }
 
-export function durableRowIdsForRebind(messages: readonly ChatMessage[]): number[] {
+function durableRowIdsForRebind(messages: readonly ChatMessage[]): number[] {
   return [
     ...new Set(
       messages.flatMap(message =>
@@ -439,7 +440,7 @@ export async function runRewindSubmit(
   recovery?: { storedSessionId?: null | string; onSessionRecovered?: (sessionId: string) => void },
   truncateRowId?: number,
   sourceText?: string,
-  rebindRowIds?: readonly number[],
+  history?: readonly ChatMessage[],
   // Omitted never means confirmed: restore/edit (explicit target) and a
   // confirmed deep regenerate pass true; tail regenerate passes false (#133716).
   confirmDeepTruncate?: boolean,
@@ -458,7 +459,9 @@ export async function runRewindSubmit(
   const fileRefs = allRefs.filter(ref => !ref.startsWith('@image:'))
   const imagePaths = retryImagePaths(allRefs)
   const hasImages = allRefs.some(ref => ref.startsWith('@image:'))
-  let legacyWire = !serverOwnsComposerQueue(recovery?.storedSessionId ?? sessionId)
+  const canonical = serverOwnsComposerQueue(recovery?.storedSessionId ?? sessionId)
+  const rebindRowIds = history && durableRowIdsForRebind(history)
+  let legacyWire = !canonical
   let canonicalImagesStaged = false
   let legacyImagesStagedFor: string | null = null
   let imageAttachments: { mime: string; path: string }[] = []
@@ -635,6 +638,9 @@ export async function runRewindSubmit(
     )
 
     liveSessionId = usedId
+    if (history && (resolvedRowId !== undefined || resolvedMessageId !== undefined)) {
+      await reconcileRewindProcesses(usedId, canonical, history, resolvedRowId, resolvedMessageId)
+    }
 
     return survivorRowIdsFrom(result)
   }

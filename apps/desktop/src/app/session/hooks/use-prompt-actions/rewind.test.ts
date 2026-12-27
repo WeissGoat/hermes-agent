@@ -676,7 +676,11 @@ describe('runRewindSubmit durable-address discipline (#87059)', () => {
       undefined,
       13,
       'typo prompt',
-      [11, 12, 13]
+      [
+        row('u1', 'user', 'first', { rowId: 11 }),
+        row('a1', 'assistant', 'answer', { rowId: 12 }),
+        row('u2', 'user', 'typo prompt', { rowId: 13 })
+      ]
     )
 
     expect(calls.some(call => call.method === 'session.history')).toBe(false)

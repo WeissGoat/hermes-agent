@@ -26,7 +26,6 @@ import {
   updateComposerAttachment
 } from '@/store/composer'
 import { serverOwnsComposerQueue } from '@/store/composer-queue'
-import { resetSessionBackground } from '@/store/composer-status'
 import { confirm } from '@/store/confirm'
 import { holdPrompt } from '@/store/held-prompt'
 import { noteDesktopChatSession } from '@/store/native-notifications'
@@ -69,7 +68,6 @@ import {
   applyReloadOptimistic,
   applyRewindOptimistic,
   deepCutConfirmRequest,
-  durableRowIdsForRebind,
   type EditPlan,
   finalizeStoppedMessages,
   planConfirmedReload,
@@ -865,8 +863,7 @@ export function usePromptActions({
       // Preserve delivered bytes before the interrupted gate rejects later deltas.
       flushStreamDeltas(sessionId)
 
-      // Shared with the tiles (stop-turn.ts): Stop ends the turn, never its background processes or
-      // subagents (no resetSessionBackground() here; only the rewinds reap them).
+      // Stop ends the turn, never its background processes or subagents.
       const attempt = beginStop(sessionId, updater => updateSessionState(sessionId, updater))
 
       try {
@@ -1187,7 +1184,7 @@ export function usePromptActions({
       interruptFirst: boolean,
       truncateRowId?: number,
       sourceText?: string,
-      rebindRowIds?: readonly number[],
+      history?: readonly ChatMessage[],
       confirmDeepTruncate?: boolean,
       submissionId?: string,
       attachmentRefs?: readonly string[]
@@ -1211,7 +1208,7 @@ export function usePromptActions({
         },
         truncateRowId,
         sourceText,
-        rebindRowIds,
+        history,
         confirmDeepTruncate,
         submissionId,
         attachmentRefs
@@ -1251,11 +1248,8 @@ export function usePromptActions({
         return
       }
 
-      // Regenerate truncates history (prompt.submit truncate_before_*) just like
-      // restore/edit, so the discarded turns' todos and background processes
-      // belong to an abandoned timeline — drop them before the re-run.
+      // Only the timeline changes optimistically. Process cleanup follows the committed cut.
       clearSessionTodos(sessionId)
-      resetSessionBackground(sessionId)
       clearPreviewArtifacts(sessionId)
 
       clearNotifications()
@@ -1270,7 +1264,7 @@ export function usePromptActions({
           false,
           plan.truncateRowId,
           plan.sourceText,
-          durableRowIdsForRebind(messages),
+          messages,
           plan.confirmDeepTruncate,
           plan.submissionId,
           plan.attachmentRefs
@@ -1338,11 +1332,7 @@ export function usePromptActions({
 
       const plan = planRestore(messages, messageId, target)
 
-      // The turns we're discarding may have spawned todos and background
-      // processes; they belong to the abandoned timeline, so wipe their status
-      // rows (and kill the live processes) before the fresh run repopulates.
       clearSessionTodos(sessionId)
-      resetSessionBackground(sessionId)
       clearPreviewArtifacts(sessionId)
 
       // Capture before optimistic busy=true — otherwise interruptFirst is always
@@ -1367,7 +1357,7 @@ export function usePromptActions({
           interruptFirst,
           plan.truncateRowId,
           plan.sourceText,
-          durableRowIdsForRebind(messages),
+          messages,
           true,
           undefined,
           plan.attachmentRefs
@@ -1406,7 +1396,7 @@ export function usePromptActions({
                 false,
                 retryPlan.truncateRowId,
                 retryPlan.sourceText,
-                durableRowIdsForRebind(refreshed),
+                refreshed,
                 true,
                 undefined,
                 retryPlan.attachmentRefs
@@ -1550,7 +1540,7 @@ export function usePromptActions({
           false,
           retryPlan.truncateRowId,
           retryPlan.sourceText,
-          durableRowIdsForRebind(target),
+          target,
           surfacedConfirmed,
           undefined,
           retryPlan.attachmentRefs
@@ -1614,12 +1604,7 @@ export function usePromptActions({
 
       const { messages, plan } = planned
 
-      // Sending an edit is a revert: rewind to this prompt and re-run with the
-      // new text (submitRewindPrompt interrupts a live turn first). Same as
-      // restore, so drop the abandoned timeline's todos/background rows before
-      // the re-run repopulates them.
       clearSessionTodos(sessionId)
-      resetSessionBackground(sessionId)
       clearPreviewArtifacts(sessionId)
 
       // Before optimistic busy=true — see restoreToMessage (#83855).
@@ -1643,7 +1628,7 @@ export function usePromptActions({
           interruptFirst,
           plan.truncateRowId,
           plan.sourceText,
-          durableRowIdsForRebind(messages),
+          messages,
           plan.confirmDeepTruncate,
           undefined,
           plan.attachmentRefs

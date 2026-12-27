@@ -244,6 +244,12 @@ def _bound_session_value(name: str) -> Any:
     return _UNSET if var is None else var.get()
 
 
+def bound_input_owner() -> str:
+    """The accepted input spawning a tool, never inferred from a session id or the clock."""
+    owner = getattr(_SESSION_TURN_EVENT.get(), "_gateway_input_owner", "")
+    return owner if isinstance(owner, str) else ""
+
+
 def bound_turn_origin() -> str | None:
     """``MessageEvent.turn_origin`` of the turn this context runs, ``None`` with no turn bound (a
     managed worker, cron, the CLI or a plugin's slash command bind no event)."""

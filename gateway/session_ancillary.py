@@ -821,4 +821,6 @@ def process_snapshot(authority, ref, agent, records, lineage):
                  # The classic CLI dock's elapsed / exit-age / verdict and its 32k tail view.
                  'started_epoch': p.started_at, 'exited_at': p.exited_at or None,
                  'completion_reason': p.completion_reason if p.exited else None,
-                 'output_tail': p.output_buffer[-_PROCESS_TAIL_CHARS:]} for p in _owned_locked(registry, keys, owners)]
+                 'output_tail': p.output_buffer[-_PROCESS_TAIL_CHARS:]} for p in _owned_locked(registry, keys, owners)
+                # The discarded turn's intentional stop must not appear as a failed job on the new timeline.
+                if not (p.exited and getattr(p, 'termination_source', '') == 'session.rewind')]

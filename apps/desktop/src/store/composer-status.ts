@@ -742,9 +742,8 @@ export async function stopBackgroundProcess(sid: string, id: string): Promise<vo
 }
 
 /**
- * Rewind cleanup: a restore/edit discards the turns that spawned these
- * processes, so they belong to an abandoned timeline. Kill the live ones and
- * drop every row. Ids are marked dismissed so an in-flight `process.list` poll
+ * Whole-session deletion only. Rewinds must preserve work from retained turns.
+ * Kill live processes and drop every row. Mark ids dismissed so a `process.list` poll
  * (kill is async) can't resurrect them; reconcile garbage-collects those once
  * the registry stops reporting them.
  */

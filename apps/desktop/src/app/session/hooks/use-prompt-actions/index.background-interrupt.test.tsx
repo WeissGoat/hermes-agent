@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { USER_STOP } from '@/api/pending-stops'
 import { getLatestSessionMessages } from '@/hermes'
 import { textPart } from '@/lib/chat-messages'
+import * as queue from '@/store/composer-queue'
 import { $backgroundStatusBySession, reconcileBackgroundProcesses } from '@/store/composer-status'
 import { $gateway } from '@/store/gateway'
 import { clearNotifications } from '@/store/notifications'
@@ -45,8 +46,7 @@ describe('usePromptActions background processes: interrupt vs rewind', () => {
   ]
 
   let gatewayCalls: Array<{ method: string; params?: Record<string, unknown> }>
-  // resetSessionBackground remembers dismissed ids per session at module
-  // level, so each test seeds a fresh process id.
+  // The legacy process dock remembers dismissed ids per session.
   let procSeq = 0
   let procId = ''
 
@@ -81,14 +81,25 @@ describe('usePromptActions background processes: interrupt vs rewind', () => {
 
   const killed = () => gatewayCalls.some(call => call.method === 'process.kill' && call.params?.process_id === procId)
 
-  async function mount(requestGateway: ReturnType<typeof vi.fn>) {
+  const launch = (id: string) => ({
+    type: 'tool-call',
+    toolName: 'terminal',
+    toolCallId: 'launch-' + id,
+    args: { background: true, command: 'npm run dev' },
+    argsText: '{"background":true}',
+    result: { session_id: id, output: 'Background process started' }
+  })
+
+  async function mount(requestGateway: ReturnType<typeof vi.fn>, tail: unknown[] = []) {
     let handle: HarnessHandle | null = null
+    const history = [seed[0], { ...seed[1], parts: [launch(procId), ...seed[1].parts] }, ...tail]
+    setMessages(history as never)
     await actRender(
       <Harness
         onReady={h => (handle = h)}
         refreshSessions={async () => undefined}
         requestGateway={requestGateway as never}
-        seedMessages={seed}
+        seedMessages={history}
       />
     )
 
@@ -107,7 +118,10 @@ describe('usePromptActions background processes: interrupt vs rewind', () => {
       ['bg-review', 'running']
     ])
 
-    expect(requestGateway).toHaveBeenCalledWith('session.interrupt', { session_id: RUNTIME_SESSION_ID, [USER_STOP]: true })
+    expect(requestGateway).toHaveBeenCalledWith('session.interrupt', {
+      session_id: RUNTIME_SESSION_ID,
+      [USER_STOP]: true
+    })
     expect(requestGateway).not.toHaveBeenCalledWith('process.kill', expect.anything())
     expect(killed()).toBe(false)
 
@@ -148,7 +162,10 @@ describe('usePromptActions background processes: interrupt vs rewind', () => {
     expect(handle.state().messages.at(-1)?.parts).toEqual([
       expect.objectContaining({ type: 'text', text: 'received before Stop' })
     ])
-    expect(requestGateway).toHaveBeenCalledWith('session.interrupt', { session_id: RUNTIME_SESSION_ID, [USER_STOP]: true })
+    expect(requestGateway).toHaveBeenCalledWith('session.interrupt', {
+      session_id: RUNTIME_SESSION_ID,
+      [USER_STOP]: true
+    })
     expect(killed()).toBe(false)
   })
 
@@ -175,5 +192,52 @@ describe('usePromptActions background processes: interrupt vs rewind', () => {
 
     expect(killed()).toBe(true)
     expect($backgroundStatusBySession.get()[RUNTIME_SESSION_ID] ?? []).toEqual([])
+  })
+
+  it.each(['edit', 'restore', 'reload'])(
+    '%s keeps a previous dispatch and stops only discarded work on legacy',
+    async verb => {
+      const later = procId + '-later'
+      const unknown = procId + '-unknown'
+      reconcileBackgroundProcesses(
+        RUNTIME_SESSION_ID,
+        [procId, later, unknown].map(session_id => ({
+          session_id,
+          status: 'running',
+          command: 'npm run dev'
+        }))
+      )
+      const request = vi.fn(async () => {
+        expect(killed()).toBe(false)
+        return {} as never
+      })
+      const handle = await mount(request, [
+        { id: 'u2', role: 'user', parts: [textPart('question')] },
+        { id: 'a2', role: 'assistant', parts: [launch(later), { ...launch(procId), toolName: 'process_manage' }] }
+      ])
+      if (verb === 'edit') {
+        await handle.editMessage({ sourceId: 'u2', role: 'user', content: [textPart('changed question')] } as never)
+      } else if (verb === 'restore') {
+        await handle.restoreToMessage('u2')
+      } else {
+        await handle.reloadFromMessage('u2')
+      }
+      expect(gatewayCalls.filter(c => c.method === 'process.kill').map(c => c.params?.process_id)).toEqual([later])
+      expect($backgroundStatusBySession.get()[RUNTIME_SESSION_ID]?.map(row => row.id)).toEqual([procId, unknown])
+    }
+  )
+
+  it('leaves all work intact when the gateway refuses a rewind', async () => {
+    const handle = await mount(vi.fn().mockRejectedValue(new Error('refused')))
+    await expect(handle.restoreToMessage('u1')).rejects.toThrow('refused')
+    expect(killed()).toBe(false)
+    expect($backgroundStatusBySession.get()[RUNTIME_SESSION_ID]?.[0].id).toBe(procId)
+  })
+
+  it('lets the canonical session owner decide which processes a committed rewind stopped', async () => {
+    vi.spyOn(queue, 'serverOwnsComposerQueue').mockReturnValue(true)
+    const handle = await mount(vi.fn().mockResolvedValue({}))
+    await handle.restoreToMessage('u1')
+    expect(killed()).toBe(false)
   })
 })

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { USER_STOP } from '@/api/pending-stops'
 import { textPart } from '@/lib/chat-messages'
 import { createClientSessionState } from '@/lib/chat-runtime'
+import { $backgroundStatusBySession, reconcileBackgroundProcesses } from '@/store/composer-status'
 
 import { MAIN_COMPOSER_SCOPE } from './composer/scope'
 
@@ -319,6 +320,25 @@ describe('useSessionTileActions reloadFromMessage failed-submit rollback (#95745
     clearAllSessionStates()
     requestGatewayMock.mockReset()
     vi.restoreAllMocks()
+  })
+
+  it('restoring a later question in a tile keeps all five earlier worker rows', async () => {
+    const workers = Array.from({ length: 5 }, (_, index) => ({
+      command: 'worker', session_id: 'worker-' + index, status: 'running'
+    }))
+    reconcileBackgroundProcesses(RUNTIME_SESSION_ID, workers)
+    requestGatewayMock.mockResolvedValue({})
+    try {
+      const { result } = renderTileActions()
+      await act(async () => result.current.restoreToMessage('u2'))
+      expect(requestGatewayMock).toHaveBeenCalledWith(
+        'prompt.submit', expect.objectContaining({ truncate_before_message_id: 'u2' }), expect.anything()
+      )
+      expect($backgroundStatusBySession.get()[RUNTIME_SESSION_ID]?.map(item => item.id))
+        .toEqual(workers.map(worker => worker.session_id))
+    } finally {
+      $backgroundStatusBySession.set({})
+    }
   })
 
   it('re-hydrates the tile transcript and retries once when restore hits a stale durable target', async () => {

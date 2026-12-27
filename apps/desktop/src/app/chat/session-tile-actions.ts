@@ -22,7 +22,6 @@ import { triggerHaptic } from '@/lib/haptics'
 import { isGatewayStagedKind } from '@/lib/media-attachments'
 import type { VoiceAside } from '@/lib/voice-aside'
 import type { ComposerAttachment } from '@/store/composer'
-import { resetSessionBackground } from '@/store/composer-status'
 import { confirm } from '@/store/confirm'
 import { notify, notifyError } from '@/store/notifications'
 import { clearPreviewArtifacts } from '@/store/preview-status'
@@ -54,7 +53,6 @@ import {
   applyReloadOptimistic,
   applyRewindOptimistic,
   deepCutConfirmRequest,
-  durableRowIdsForRebind,
   planConfirmedEdit,
   planConfirmedReload,
   planRestore,
@@ -584,7 +582,7 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
       truncateMessageId?: string,
       truncateRowId?: number,
       sourceText?: string,
-      rebindRowIds?: readonly number[],
+      history?: readonly ChatMessage[],
       confirmDeepTruncate?: boolean,
       submissionId?: string,
       attachmentRefs?: readonly string[]
@@ -602,7 +600,7 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
         },
         truncateRowId,
         sourceText,
-        rebindRowIds,
+        history,
         confirmDeepTruncate,
         submissionId,
         attachmentRefs
@@ -665,7 +663,7 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
             plan.truncateMessageId,
             plan.truncateRowId,
             plan.sourceText,
-            durableRowIdsForRebind(messages),
+            messages,
             plan.confirmDeepTruncate,
             plan.submissionId,
             plan.attachmentRefs
@@ -706,7 +704,6 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
       const plan = planRestore(messages, messageId, target)
 
       clearSessionTodos(sessionId)
-      resetSessionBackground(sessionId)
       clearPreviewArtifacts(sessionId)
 
       const interruptFirst = shouldInterruptBeforeRewind({
@@ -725,7 +722,7 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
             plan.truncateMessageId,
             plan.truncateRowId,
             plan.sourceText,
-            durableRowIdsForRebind(messages),
+            messages,
             true,
             undefined,
             plan.attachmentRefs
@@ -763,7 +760,7 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
                   retryPlan.truncateMessageId,
                   retryPlan.truncateRowId,
                   retryPlan.sourceText,
-                  durableRowIdsForRebind(freshMessages),
+                  freshMessages,
                   true,
                   undefined,
                   retryPlan.attachmentRefs
@@ -820,7 +817,6 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
       const sessionId = runtimeIdRef.current
 
       clearSessionTodos(sessionId)
-      resetSessionBackground(sessionId)
       clearPreviewArtifacts(sessionId)
 
       const interruptFirst = shouldInterruptBeforeRewind({
@@ -839,7 +835,7 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
             plan.truncateMessageId,
             plan.truncateRowId,
             plan.sourceText,
-            durableRowIdsForRebind(messages),
+            messages,
             plan.confirmDeepTruncate,
             undefined,
             plan.attachmentRefs
