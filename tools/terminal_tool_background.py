@@ -178,6 +178,48 @@ def _register_completion_watcher(process_registry, proc_session, session_key) ->
     process_registry.pending_watchers.append(watcher)
 
 
+def _configure_notifications(process_registry, proc_session, session_key, result_data, *,
+                             notify_on_complete, watch_patterns, completion_output_chars, heartbeat_seconds):
+    from tools.terminal_tool import _resolve_notification_flag_conflict
+
+    notify_on_complete, watch_patterns = _apply_async_support(
+        proc_session, result_data, notify_on_complete, watch_patterns)
+    watch_patterns, conflict_note = _resolve_notification_flag_conflict(
+        notify_on_complete=bool(notify_on_complete), watch_patterns=watch_patterns, background=True,
+    )
+    if conflict_note:
+        logger.warning("background proc %s: %s", proc_session.id, conflict_note)
+        result_data["watch_patterns_ignored"] = conflict_note
+    if notify_on_complete:
+        if completion_output_chars:
+            proc_session.completion_output_chars = int(completion_output_chars)
+        # Not a bare flag write: a command that already exited would never queue its notice.
+        process_registry.arm_completion_notice(proc_session)
+        result_data["notify_on_complete"] = True
+        if proc_session.watcher_platform:
+            _register_completion_watcher(process_registry, proc_session, session_key)
+        from agent.delegation_context import is_delegated_child_context
+        if is_delegated_child_context():
+            result_data["notify_on_complete"] = False
+            result_data["subagent_note"] = _SUBAGENT_NOTIFY_NOTE
+        elif heartbeat_seconds and "completion_delivery" in result_data:
+            # A finite turn's stop gate delivers the completion only; nothing routes a heartbeat.
+            result_data["heartbeat_ignored"] = "heartbeats are not delivered in a one-shot run"
+        elif heartbeat_seconds:
+            # Heartbeats ride the same delivery path as the completion notice, so they are
+            # only armed where that notice can actually reach the agent.
+            result_data["heartbeat_seconds"] = process_registry.arm_heartbeat(proc_session, heartbeat_seconds)
+    elif heartbeat_seconds:
+        result_data["heartbeat_ignored"] = "heartbeat needs notify=true delivery, which this session cannot receive"
+    if watch_patterns:
+        proc_session.watch_patterns = list(watch_patterns)
+        result_data["watch_patterns"] = proc_session.watch_patterns
+    # The spawn checkpoint predates the route, the watcher interval and any heartbeat.
+    # A quiet process may not cause another write before the gateway restarts.
+    if notify_on_complete or watch_patterns:
+        process_registry._write_checkpoint()
+
+
 def spawn_background_process(
     *, command: str, env: Any, env_type: str, effective_task_id: str, task_id: Optional[str],
     session_key: str, workdir: Optional[str], cwd: str, effective_pty: bool,
@@ -200,7 +242,7 @@ def spawn_background_process(
     """
     from terminal_backends.process_registry import process_registry
     from tools.terminal_tool import (
-        _redact_terminal_error_text, _resolve_command_cwd, _resolve_notification_flag_conflict,
+        _redact_terminal_error_text, _resolve_command_cwd,
     )
 
     effective_cwd = _resolve_command_cwd(
@@ -239,38 +281,11 @@ def spawn_background_process(
             result_data["hint"] = (existing + "\n\n" + _HOMEBREW_CI_POLLER_HINT if existing
                                    else _HOMEBREW_CI_POLLER_HINT)
 
-        notify_on_complete, watch_patterns = _apply_async_support(
-            proc_session, result_data, notify_on_complete, watch_patterns)
-        watch_patterns, conflict_note = _resolve_notification_flag_conflict(
-            notify_on_complete=bool(notify_on_complete), watch_patterns=watch_patterns, background=True,
+        _configure_notifications(
+            process_registry, proc_session, session_key, result_data,
+            notify_on_complete=notify_on_complete, watch_patterns=watch_patterns,
+            completion_output_chars=completion_output_chars, heartbeat_seconds=heartbeat_seconds,
         )
-        if conflict_note:
-            logger.warning("background proc %s: %s", proc_session.id, conflict_note)
-            result_data["watch_patterns_ignored"] = conflict_note
-        if notify_on_complete:
-            if completion_output_chars:
-                proc_session.completion_output_chars = int(completion_output_chars)
-            # Not a bare flag write: a command that already exited would never queue its notice.
-            process_registry.arm_completion_notice(proc_session)
-            result_data["notify_on_complete"] = True
-            if proc_session.watcher_platform:
-                _register_completion_watcher(process_registry, proc_session, session_key)
-            from agent.delegation_context import is_delegated_child_context
-            if is_delegated_child_context():
-                result_data["notify_on_complete"] = False
-                result_data["subagent_note"] = _SUBAGENT_NOTIFY_NOTE
-            elif heartbeat_seconds and "completion_delivery" in result_data:
-                # A finite turn's stop gate delivers the completion only; nothing routes a heartbeat.
-                result_data["heartbeat_ignored"] = "heartbeats are not delivered in a one-shot run"
-            elif heartbeat_seconds:
-                # Heartbeats ride the same delivery path as the completion notice, so they are
-                # only armed where that notice can actually reach the agent.
-                result_data["heartbeat_seconds"] = process_registry.arm_heartbeat(proc_session, heartbeat_seconds)
-        elif heartbeat_seconds:
-            result_data["heartbeat_ignored"] = "heartbeat needs notify=true delivery, which this session cannot receive"
-        if watch_patterns:
-            proc_session.watch_patterns = list(watch_patterns)
-            result_data["watch_patterns"] = proc_session.watch_patterns
         return json.dumps(result_data, ensure_ascii=False)
     except Exception as e:
         return json.dumps({
@@ -329,7 +344,8 @@ def _stamp_routing_if_gateway(process_registry, session, session_key) -> None:
         hold_for_finite_turn(session)  # the finite stop gate takes it (see _apply_async_support)
     elif not async_delivery_supported():
         session.notify_on_complete = False
-        return
-    _stamp_gateway_routing(session, get_session_env)
-    if session.watcher_platform:
-        _register_completion_watcher(process_registry, session, session_key)
+    if session.notify_on_complete:
+        _stamp_gateway_routing(session, get_session_env)
+        if session.watcher_platform:
+            _register_completion_watcher(process_registry, session, session_key)
+    process_registry._write_checkpoint()
